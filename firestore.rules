@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'egmanoficial@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidVictim(v) {
+      return v is map
+        && v.keys().hasAll(['name', 'age', 'occupation', 'biography', 'photoUrl'])
+        && v.keys().hasOnly(['name', 'age', 'occupation', 'biography', 'photoUrl'])
+        && v.name is string && v.name.size() <= 140
+        && v.age is int && v.age >= 0 && v.age <= 130
+        && v.occupation is string && v.occupation.size() <= 140
+        && v.biography is string && v.biography.size() <= 2000
+        && v.photoUrl is string && v.photoUrl.size() <= 1000;
+    }
+
+    function isValidPdfSummary(p) {
+      return p is map
+        && p.keys().hasAll(['pdfFileName', 'pdfFileSize'])
+        && p.keys().hasOnly(['pdfFileName', 'pdfFileSize'])
+        && p.pdfFileName is string && p.pdfFileName.size() <= 180
+        && p.pdfFileSize is string && p.pdfFileSize.size() <= 60;
+    }
+
+    function isValidCase(data, caseId) {
+      return data.keys().hasAll([
+          'id', 'caseNumber', 'title', 'subtitle', 'category', 'status', 'featured',
+          'coverImage', 'victim', 'countryRegion', 'location', 'crimeDate',
+          'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
+          'playerCount', 'priceKz', 'evidenceImages', 'investigationDocs',
+          'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseNumber', 'title', 'subtitle', 'category', 'status', 'featured',
+          'coverImage', 'victim', 'countryRegion', 'location', 'crimeDate',
+          'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
+          'playerCount', 'priceKz', 'evidenceImages', 'investigationDocs',
+          'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.id == caseId
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.subtitle is string && data.subtitle.size() <= 240
+        && data.category in [
+          'Homicídio', 'Desaparecimento', 'Sobrenatural & Fantasmas',
+          'Fraude & Roubo', 'Conspiração', 'Crime Passional', 'Oculto & Paranormal'
+        ]
+        && data.status in ['RASCUNHO', 'EM_REVISAO', 'PUBLICADO', 'ARQUIVADO']
+        && data.featured is bool
+        && data.coverImage is string && data.coverImage.size() <= 1000
+        && isValidVictim(data.victim)
+        && data.countryRegion is string && data.countryRegion.size() <= 80
+        && data.location is string && data.location.size() <= 200
+        && data.crimeDate is string && data.crimeDate.size() <= 120
+        && data.shortSummary is string && data.shortSummary.size() <= 1500
+        && data.fullDescription is string && data.fullDescription.size() <= 6000
+        && data.difficulty in ['Fácil', 'Normal', 'Intermédio', 'Difícil', 'Pericial']
+        && data.estimatedDuration is string && data.estimatedDuration.size() <= 80
+        && data.playerCount is string && data.playerCount.size() <= 100
+        && data.priceKz is number && data.priceKz >= 0 && data.priceKz <= 10000000
+        && data.evidenceImages is list && data.evidenceImages.size() <= 40
+        && (data.evidenceImages.size() == 0 || data.evidenceImages[0] is map)
+        && data.investigationDocs is list && data.investigationDocs.size() <= 20
+        && (data.investigationDocs.size() == 0 || data.investigationDocs[0] is map)
+        && data.includedItems is list && data.includedItems.size() <= 30
+        && (data.includedItems.size() == 0 || data.includedItems[0] is string)
+        && isValidPdfSummary(data.pdfSummary)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCaseVault(data, caseId) {
+      return data.keys().hasAll([
+          'caseId', 'pdfFileName', 'pdfFileSize', 'culpritName', 'culpritMotive',
+          'howItHappened', 'brokenAlibiProof', 'stepByStepChronology',
+          'adminPrivateNotes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'pdfFileName', 'pdfFileSize', 'culpritName', 'culpritMotive',
+          'howItHappened', 'brokenAlibiProof', 'stepByStepChronology',
+          'adminPrivateNotes', 'updatedAt'
+        ])
+        && data.caseId == caseId
+        && data.pdfFileName is string && data.pdfFileName.size() <= 180
+        && data.pdfFileSize is string && data.pdfFileSize.size() <= 60
+        && data.culpritName is string && data.culpritName.size() <= 200
+        && data.culpritMotive is string && data.culpritMotive.size() <= 600
+        && data.howItHappened is string && data.howItHappened.size() <= 5000
+        && data.brokenAlibiProof is string && data.brokenAlibiProof.size() <= 1500
+        && data.stepByStepChronology is list && data.stepByStepChronology.size() <= 30
+        && (data.stepByStepChronology.size() == 0 || data.stepByStepChronology[0] is string)
+        && data.adminPrivateNotes is string && data.adminPrivateNotes.size() <= 2000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdmin(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'role', 'createdAt'])
+        && data.uid == adminUid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role in ['SUPER_ADMIN', 'INVESTIGADOR_CHEFE']
+        && data.createdAt is timestamp;
+    }
+
+    // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
+    match /cases/{caseId} {
+      allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
+      allow list: if resource.data.status == 'PUBLICADO' || isAdmin();
+      allow create: if isAdmin() && isValidId(caseId) && isValidCase(incoming(), caseId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(caseId) && isValidCase(incoming(), caseId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(caseId);
+
+      // Confidential Vault: Strictly verified admin only
+      match /vault/{vaultDocId} {
+        allow get: if isAdmin() && isValidId(caseId) && isValidId(vaultDocId);
+        allow list: if isAdmin();
+        allow create, update: if isAdmin() && isValidId(caseId) && isValidId(vaultDocId)
+          && exists(/databases/$(database)/documents/cases/$(caseId))
+          && isValidCaseVault(incoming(), caseId);
+        allow delete: if isAdmin() && isValidId(caseId) && isValidId(vaultDocId);
+      }
+    }
+
+    // Authorized Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isVerifiedEmail() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdmin(incoming(), adminUid)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdmin(incoming(), adminUid)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+  }
+}

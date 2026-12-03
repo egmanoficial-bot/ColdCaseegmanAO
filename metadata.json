@@ -1,0 +1,6 @@
+{
+  "name": "Dossiê Criminal: Caso Mansão Belas",
+  "description": "Jogo de investigação criminal e mistério forense para casais e noites de suspense. Inclui dossiê completo para download, laudos periciais, interrogatórios e evidências por 3.500 Kz.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

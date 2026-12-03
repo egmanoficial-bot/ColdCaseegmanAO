@@ -1,0 +1,168 @@
+export type PublicationStatus = 'RASCUNHO' | 'EM_REVISAO' | 'PUBLICADO' | 'ARQUIVADO';
+
+export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 'Pericial';
+
+export type CaseCategory =
+  | 'Homicídio'
+  | 'Desaparecimento'
+  | 'Sobrenatural & Fantasmas'
+  | 'Fraude & Roubo'
+  | 'Conspiração'
+  | 'Crime Passional'
+  | 'Oculto & Paranormal';
+
+export interface VictimProfile {
+  name: string;
+  age: number;
+  occupation: string;
+  biography: string;
+  photoUrl?: string;
+}
+
+export interface PublicEvidenceImage {
+  id: string;
+  title: string;
+  imageUrl: string;
+  caption: string;
+  tag: string;
+  isVisible?: boolean;
+  order?: number;
+}
+
+export interface InvestigationDocument {
+  id: string;
+  title: string;
+  category: 'Laudo Pericial' | 'Interrogatório' | 'Vestígios & Balística' | 'Câmara de Segurança' | 'Envelope Selado' | 'Evidência Oculta';
+  previewSnippet: string;
+  securityLevel: 'CONFIDENCIAL' | 'PARCIAL' | 'LACRADO';
+}
+
+export interface ConfidentialVault {
+  pdfFileName?: string;
+  pdfDataUrl?: string; // Stored privately, never served to public
+  pdfFileSize?: string;
+  culpritName: string;
+  culpritMotive: string;
+  howItHappened: string;
+  brokenAlibiProof: string;
+  stepByStepChronology: string[];
+  adminPrivateNotes?: string;
+}
+
+export interface ColdCaseItem {
+  id: string;
+  caseNumber: string; // ex: "CASO #0407-B"
+  title: string;
+  subtitle: string;
+  category: CaseCategory;
+  status: PublicationStatus;
+  featured: boolean;
+  coverImage: string;
+  
+  // Victim info
+  victim: VictimProfile;
+
+  // Crime context
+  countryRegion?: string; // ex: "Angola", "Portugal", "Reino Unido", "Internacional"
+  location: string;
+  crimeDate: string;
+  shortSummary: string; // for cards
+  fullDescription: string; // for detail view
+  
+  // Game parameters
+  difficulty: CaseDifficulty;
+  estimatedDuration: string; // ex: "90 - 120 min"
+  playerCount: string; // ex: "1 - 4 Jogadores"
+  priceKz: number; // ex: 3500
+
+  // Public teaser evidence & investigation documents
+  evidenceImages: PublicEvidenceImage[];
+  investigationDocs?: InvestigationDocument[];
+  includedItems: string[];
+
+  // Confidential private vault (only admin can view / load privately)
+  vault?: ConfidentialVault;
+
+  // Public community rating (1-5 stars, 1 vote per visitor)
+  ratingAverage?: number;
+  ratingCount?: number;
+  userRating?: number | null;
+
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUser {
+  email: string;
+  name: string;
+  role: 'SUPER_ADMIN' | 'INVESTIGADOR_CHEFE';
+  lastLogin: string;
+}
+
+export interface Suspect {
+  id: string;
+  name: string;
+  age: number;
+  role: string;
+  photoUrl: string;
+  relation: string;
+  motive: string;
+  alibi: string;
+  contradiction: string;
+  fingerprintsFound: boolean;
+  testimony: string;
+  psychReport: string;
+}
+
+export interface CCTVLogEntry {
+  time?: string;
+  timestamp?: string;
+  camera: string;
+  observation: string;
+  anomaly?: boolean;
+  flagAnomaly?: boolean;
+}
+
+export interface CaseDossier {
+  caseNumber: string;
+  title: string;
+  location: string;
+  date: string;
+  victimName: string;
+  victimAge: number;
+  victimOccupation: string;
+  caseSummary: string;
+  medicalReport: {
+    coroner: string;
+    preliminaryFinding: string;
+    timeOfIncident: string;
+    substanceFound: string;
+    details: string[];
+    conclusion: string;
+  };
+  newsClipping: {
+    newspaperName: string;
+    headline: string;
+    editionDate: string;
+    article: string;
+  };
+  suspects: Suspect[];
+  evidences?: any[];
+  cctvLogs: CCTVLogEntry[];
+  officialResolution?: {
+    culpritId: string;
+    culpritName: string;
+    motive: string;
+    timeline: string[];
+    keyContradiction: string;
+    howItHappened: string;
+  };
+  solution?: {
+    culpritName: string;
+    motiveSummary: string;
+    howItHappened: string;
+    keyFlawInAlibi: string;
+    stepByStepDeduction: string[];
+  };
+  psychologicalReport?: any;
+}

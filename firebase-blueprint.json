@@ -1,0 +1,134 @@
+{
+  "entities": {
+    "Case": {
+      "title": "Case",
+      "description": "Public Cold Case catalog dossier metadata (confidential solution stored separately in vault subcollection)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Homicídio",
+            "Desaparecimento",
+            "Sobrenatural & Fantasmas",
+            "Fraude & Roubo",
+            "Conspiração",
+            "Crime Passional",
+            "Oculto & Paranormal"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["RASCUNHO", "EM_REVISAO", "PUBLICADO", "ARQUIVADO"]
+        },
+        "featured": { "type": "boolean" },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "victim": { "type": "object" },
+        "countryRegion": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 200 },
+        "crimeDate": { "type": "string", "maxLength": 120 },
+        "shortSummary": { "type": "string", "maxLength": 1500 },
+        "fullDescription": { "type": "string", "maxLength": 6000 },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Fácil", "Normal", "Intermédio", "Difícil", "Pericial"]
+        },
+        "estimatedDuration": { "type": "string", "maxLength": 80 },
+        "playerCount": { "type": "string", "maxLength": 100 },
+        "priceKz": { "type": "number" },
+        "evidenceImages": { "type": "array" },
+        "investigationDocs": { "type": "array" },
+        "includedItems": { "type": "array" },
+        "pdfSummary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "caseNumber",
+        "title",
+        "subtitle",
+        "category",
+        "status",
+        "featured",
+        "coverImage",
+        "victim",
+        "countryRegion",
+        "location",
+        "crimeDate",
+        "shortSummary",
+        "fullDescription",
+        "difficulty",
+        "estimatedDuration",
+        "playerCount",
+        "priceKz",
+        "evidenceImages",
+        "investigationDocs",
+        "includedItems",
+        "pdfSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CaseVault": {
+      "title": "CaseVault",
+      "description": "Confidential vault containing culprit solution, chronology, private notes, and PDF metadata, strictly restricted to verified admins",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pdfFileName": { "type": "string", "maxLength": 180 },
+        "pdfFileSize": { "type": "string", "maxLength": 60 },
+        "culpritName": { "type": "string", "maxLength": 200 },
+        "culpritMotive": { "type": "string", "maxLength": 600 },
+        "howItHappened": { "type": "string", "maxLength": 5000 },
+        "brokenAlibiProof": { "type": "string", "maxLength": 1500 },
+        "stepByStepChronology": { "type": "array" },
+        "adminPrivateNotes": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "caseId",
+        "pdfFileName",
+        "pdfFileSize",
+        "culpritName",
+        "culpritMotive",
+        "howItHappened",
+        "brokenAlibiProof",
+        "stepByStepChronology",
+        "adminPrivateNotes",
+        "updatedAt"
+      ]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator registry document",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "INVESTIGADOR_CHEFE"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/Case" },
+      "description": "Cold Case catalog entries; visitors read only PUBLICADO cases, admins manage all statuses"
+    },
+    "/cases/{caseId}/vault/{vaultDocId}": {
+      "schema": { "$ref": "#/entities/CaseVault" },
+      "description": "Confidential culprit solutions and private notes strictly locked to verified admin"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Authorized administrator registry"
+    }
+  }
+}

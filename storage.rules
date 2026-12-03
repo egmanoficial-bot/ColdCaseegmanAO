@@ -1,0 +1,31 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'egmanoficial@gmail.com' ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPresentationImage() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)') &&
+             !request.resource.contentType.matches('.*pdf.*') &&
+             request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    match /public_previews/{caseId}/{imageFile} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPresentationImage();
+      allow delete: if isAdmin();
+    }
+  }
+}
