@@ -564,15 +564,18 @@ async function startServer() {
     express.static(UPLOADS_DIR, { index: false })
   );
 
-  app.use(
-    '/src/assets/images',
-    (_req, res, next) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
+  const staticImagesHandler = express.static(path.resolve(ROOT_DIR, 'src/assets/images'), {
+    index: false
+  });
+  app.use('/src/assets/images', (req, res, next) => {
+    if ('import' in req.query || 'url' in req.query || 'raw' in req.query || 'inline' in req.query) {
       next();
-    },
-    express.static(path.resolve(ROOT_DIR, 'src/assets/images'), { index: false })
-  );
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
+    staticImagesHandler(req, res, next);
+  });
 
   // Raw binary image upload endpoint -> Cloudinary (when configured) or local preview fallback
   app.post(

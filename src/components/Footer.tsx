@@ -23,25 +23,35 @@ export const Footer: React.FC<FooterProps> = ({
   )}`;
 
   return (
-    <footer className="bg-[#08080A] border-t border-stone-800 pt-14 pb-10 text-stone-400 text-xs">
-      <div className="max-w-7xl mx-auto px-6 space-y-12">
+    <footer className="bg-[#070709] border-t border-stone-800/90 pt-14 pb-10 text-stone-400 text-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-stone-800/80">
-          {/* Coluna Editorial da Marca */}
+          {/* Identidade Editorial COLD CASE */}
           <div className="md:col-span-5 space-y-4">
-            <div>
-              <div className="text-xl font-black font-cinzel tracking-[0.18em] text-[#F2EFE9]">
-                COLD CASE
-              </div>
-              <div className="text-[11px] font-mono tracking-widest text-stone-500 uppercase mt-1">
-                Investigue. Descubra. Resolva.
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/aistudio/emblem_nav.webp"
+                alt="COLD CASE"
+                width={38}
+                height={38}
+                decoding="async"
+                className="w-9 h-9 object-cover rounded-full border border-red-800/80 shrink-0"
+              />
+              <div>
+                <div className="text-lg font-black font-cinzel tracking-[0.2em] text-[#F2EFE9]">
+                  COLD CASE
+                </div>
+                <div className="text-[11px] font-mono tracking-widest text-stone-500 uppercase">
+                  Investigue. Descubra. Resolva.
+                </div>
               </div>
             </div>
 
             <p className="text-stone-400 text-sm leading-relaxed max-w-md">
-              Editora independente de dossiês de investigação criminal. Histórias policiais fictícias em formato editorial para noites a dois ou sessões solo.
+              Arquivo de dossiês de investigação criminal para noites a dois, em grupo ou sessões a solo. Histórias policiais fictícias em formato editorial com entrega manual em PDF.
             </p>
 
-            <div className="pt-2 space-y-2.5 font-mono text-xs text-stone-300">
+            <div className="pt-1 space-y-2.5 font-mono text-xs text-stone-300">
               <div>
                 Encomendas via WhatsApp:{' '}
                 <a
@@ -82,7 +92,7 @@ export const Footer: React.FC<FooterProps> = ({
                   type="button"
                   className="hover:text-[#F2EFE9] transition-colors cursor-pointer text-left"
                 >
-                  Página Inicial
+                  Início
                 </button>
               </li>
               <li>
@@ -91,7 +101,7 @@ export const Footer: React.FC<FooterProps> = ({
                   type="button"
                   className="hover:text-[#F2EFE9] transition-colors cursor-pointer text-left"
                 >
-                  Catálogo de Casos
+                  Arquivo de Casos
                 </button>
               </li>
               <li>
@@ -137,7 +147,7 @@ export const Footer: React.FC<FooterProps> = ({
             <ul className="space-y-2 text-xs text-stone-400 font-mono">
               <li>
                 Multicaixa Express:{' '}
-                <span className="text-[#F2EFE9] font-bold select-all">942874297</span>
+                <span className="text-[#F2EFE9] font-bold select-all tabular-nums">942874297</span>
               </li>
               <li>Transferência Bancária</li>
               <li className="text-stone-500">Envio do PDF em até 24h após comprovativo</li>

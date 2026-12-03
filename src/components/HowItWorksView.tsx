@@ -1,31 +1,47 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 
+const MANILA_FOLDERS_IMG = '/assets/aistudio/manila_folders_stack.jpg';
+
 interface HowItWorksViewProps {
   onExploreCatalog: () => void;
 }
 
 export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog }) => {
   return (
-    <div className="max-w-6xl mx-auto px-6 py-12 space-y-16">
-      {/* Header */}
-      <header className="border-b border-stone-800 pb-10 space-y-4 max-w-3xl">
-        <div className="text-xs font-mono uppercase tracking-widest text-red-500">
-          Guia do Investigador
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-16">
+      {/* Header Editorial com Pastas Top Secret */}
+      <header className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b border-stone-800 pb-12">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
+            Guia do Investigador
+          </div>
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-cinzel font-black text-[#F2EFE9] leading-tight">
+            Como Funciona o COLD CASE
+          </h1>
+          <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-2xl">
+            Cada inquérito da COLD CASE é um quebra-cabeça forense concebido para ser jogado fora de ecrãs complexos. Recebe os autos em PDF, analisa laudos médicos, confronta depoimentos e descobre quem cometeu o crime.
+          </p>
         </div>
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-cinzel font-bold text-[#F2EFE9] leading-tight">
-          Como Funciona o COLD CASE
-        </h1>
-        <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
-          Cada inquérito da COLD CASE é um quebra-cabeça forense concebido para ser jogado fora de ecrãs complexos. Recebe os autos em PDF, analisa laudos médicos, confronta depoimentos e descobre quem cometeu o crime.
-        </p>
+
+        <div className="lg:col-span-5">
+          <div className="aspect-[4/3] bg-[#0B0B0E] border border-stone-800 overflow-hidden">
+            <img
+              src={MANILA_FOLDERS_IMG}
+              alt="Dossiês policiais confidenciais COLD CASE"
+              loading="eager"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        </div>
       </header>
 
-      {/* Modes Comparison: A Dois vs A Solo (Ruled 2-column split, no nested boxes) */}
+      {/* Modos de Investigação */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-0 border-b border-stone-800 pb-14">
         <div className="md:pr-10 space-y-5">
           <div className="space-y-1">
-            <span className="text-xs font-mono text-red-500 uppercase">Formato 01</span>
+            <span className="text-xs font-mono font-bold text-red-500 uppercase">Formato 01</span>
             <h2 className="text-2xl font-cinzel font-bold text-[#F2EFE9]">
               Crime Night a Dois (Em Casal)
             </h2>
@@ -47,7 +63,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
 
         <div className="md:pl-10 md:border-l md:border-stone-800 space-y-5">
           <div className="space-y-1">
-            <span className="text-xs font-mono text-stone-400 uppercase">Formato 02</span>
+            <span className="text-xs font-mono font-bold text-stone-400 uppercase">Formato 02</span>
             <h2 className="text-2xl font-cinzel font-bold text-[#F2EFE9]">
               Investigador Solitário (A Solo)
             </h2>
@@ -68,7 +84,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
         </div>
       </section>
 
-      {/* The 3-Envelopes Mechanics */}
+      {/* A Dinâmica dos 3 Envelopes */}
       <section className="space-y-8 border-b border-stone-800 pb-14">
         <div className="space-y-1 max-w-xl">
           <span className="text-xs font-mono uppercase tracking-widest text-stone-400">
@@ -79,9 +95,9 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-0 border-t border-stone-800 pt-8">
-          <div className="md:pr-8 space-y-2.5">
-            <div className="text-xs font-mono text-amber-400 font-bold">Fase 01</div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="border border-stone-800 bg-[#101014] p-6 space-y-2.5">
+            <div className="text-xs font-mono text-amber-400 font-bold uppercase">Fase 01</div>
             <h3 className="text-base font-cinzel font-bold text-[#F2EFE9]">
               A Ocorrência e o Laudo Médico
             </h3>
@@ -90,8 +106,8 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
             </p>
           </div>
 
-          <div className="md:px-8 md:border-l md:border-stone-800 space-y-2.5">
-            <div className="text-xs font-mono text-amber-400 font-bold">Fase 02</div>
+          <div className="border border-stone-800 bg-[#101014] p-6 space-y-2.5">
+            <div className="text-xs font-mono text-amber-400 font-bold uppercase">Fase 02</div>
             <h3 className="text-base font-cinzel font-bold text-[#F2EFE9]">
               Provas Físicas e Interrogatórios
             </h3>
@@ -100,8 +116,8 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
             </p>
           </div>
 
-          <div className="md:pl-8 md:border-l md:border-stone-800 space-y-2.5">
-            <div className="text-xs font-mono text-red-500 font-bold">Fase 03</div>
+          <div className="border border-stone-800 bg-[#101014] p-6 space-y-2.5">
+            <div className="text-xs font-mono text-red-500 font-bold uppercase">Fase 03</div>
             <h3 className="text-base font-cinzel font-bold text-[#F2EFE9]">
               Folha de Dedução e Veredicto
             </h3>
@@ -112,7 +128,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
         </div>
       </section>
 
-      {/* FAQ Section */}
+      {/* Perguntas Frequentes */}
       <section className="space-y-8 border-b border-stone-800 pb-14">
         <h2 className="text-2xl font-cinzel font-bold text-[#F2EFE9]">
           Perguntas Frequentes
@@ -145,8 +161,8 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
         </div>
       </section>
 
-      {/* Bottom CTA */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+      {/* CTA Final */}
+      <div className="bg-[#111116] border border-stone-800 px-6 py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="space-y-1">
           <h3 className="text-xl font-cinzel font-bold text-[#F2EFE9]">
             Pronto para abrir o seu próximo processo?

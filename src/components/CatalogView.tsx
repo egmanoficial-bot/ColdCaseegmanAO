@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { ColdCaseItem } from '../types/case';
-import { Search, ArrowRight, FileSearch, CheckCheck, Bookmark } from 'lucide-react';
-import { RatingBadge } from './StarRating';
+import { Search, FileSearch, CheckCheck, Bookmark, MapPin, Globe2, Bell } from 'lucide-react';
 import { useVisitorMarks } from '../services/visitorProgress';
-import { CaseNumberPlate, DifficultyPlate, LocationPlate } from './DossierMetaPlates';
-import { SafeImage } from './SafeImage';
+import { CaseFolderCard } from './CaseFolderCard';
+
+const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 
 interface CatalogViewProps {
   cases: ColdCaseItem[];
@@ -104,344 +104,389 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     });
   }, [publishedCases, searchQuery, selectedDifficulty, selectedCategory, selectedRegion, selectedMarkFilter, marks, sortBy]);
 
+  // Separação explícita entre Casos Nacionais (Angola) e Casos Internacionais
+  const angolaCases = useMemo(
+    () => filteredCases.filter((c) => (c.countryRegion || '').toLowerCase().includes('angola')),
+    [filteredCases]
+  );
+  const internationalCases = useMemo(
+    () => filteredCases.filter((c) => !(c.countryRegion || '').toLowerCase().includes('angola')),
+    [filteredCases]
+  );
+
+  const showDualSections =
+    selectedRegion === 'all' && angolaCases.length > 0 && internationalCases.length > 0;
+
+  const newCasesAlertUrl = `https://wa.me/244942957433?text=${encodeURIComponent(
+    'Olá! Quero ser avisado no WhatsApp sempre que sair um novo dossiê criminal da COLD CASE.'
+  )}`;
+
+  const ComingSoonArchiveCard = () => (
+    <div className="border border-stone-800/90 bg-[#0E0E12] p-6 sm:p-8 flex flex-col items-center justify-center text-center min-h-[300px] space-y-4">
+      <div className="w-20 h-20 rounded-full border border-stone-800 bg-[#0A0A0C] flex items-center justify-center overflow-hidden opacity-75">
+        <img
+          src="/assets/aistudio/emblem_nav.webp"
+          alt="COLD CASE"
+          width={64}
+          height={64}
+          decoding="async"
+          className="w-16 h-16 object-cover grayscale opacity-70"
+        />
+      </div>
+      <div className="space-y-1.5 max-w-xs">
+        <div className="text-[11px] font-mono uppercase tracking-widest text-stone-500">
+          Arquivo em Expansão
+        </div>
+        <h3 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+          Mais casos em breve
+        </h3>
+        <p className="text-xs text-stone-400 leading-relaxed">
+          Novas investigações nacionais e internacionais estão a ser periciadas para publicação no arquivo.
+        </p>
+      </div>
+      <a
+        href={newCasesAlertUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-2 px-4 py-2 border border-stone-700 hover:border-red-600 text-xs font-mono text-stone-300 hover:text-[#F2EFE9] transition-colors"
+      >
+        <Bell className="w-3.5 h-3.5 text-red-500 shrink-0" />
+        <span>Receber alerta de novos casos</span>
+      </a>
+    </div>
+  );
+
   return (
-    <div className="max-w-7xl mx-auto px-6 py-12 space-y-10">
-      {/* Editorial Header */}
-      <header className="border-b border-stone-800 pb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="space-y-3 max-w-2xl">
-          <div className="text-xs font-mono uppercase tracking-widest text-red-500">
-            Arquivo Geral · {publishedCases.length} Inquéritos Publicados
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-cinzel font-bold text-[#F2EFE9] tracking-tight">
-            Catálogo de Dossiês Criminais
-          </h1>
-          <p className="text-sm text-stone-400 leading-relaxed">
-            Escolha uma investigação por localização, dificuldade ou temática. Casos situados em Angola beneficiam de tarifa nacional reduzida.
-          </p>
-        </div>
-
-        {/* Regional Segmented Filter */}
-        <div className="flex flex-wrap items-center border border-stone-800 bg-[#111114] p-1 self-start lg:self-end max-w-full">
-          <button
-            onClick={() => setSelectedRegion('all')}
-            type="button"
-            className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
-              selectedRegion === 'all'
-                ? 'bg-red-700 text-white font-bold'
-                : 'text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Todos ({regionCounts.all})
-          </button>
-          <button
-            onClick={() => setSelectedRegion('angola')}
-            type="button"
-            className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
-              selectedRegion === 'angola'
-                ? 'bg-red-700 text-white font-bold'
-                : 'text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Angola ({regionCounts.angola})
-          </button>
-          <button
-            onClick={() => setSelectedRegion('internacional')}
-            type="button"
-            className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
-              selectedRegion === 'internacional'
-                ? 'bg-red-700 text-white font-bold'
-                : 'text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Internacional ({regionCounts.international})
-          </button>
-        </div>
-      </header>
-
-      {/* Filter Toolbar */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center border-b border-stone-800 pb-6">
-        <div className="lg:col-span-4 relative">
-          <Search className="w-4 h-4 text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Pesquisar número, título ou local..."
-            className="w-full bg-[#111114] border border-stone-800 pl-10 pr-4 py-2.5 text-xs text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 font-mono transition-colors"
+    <div className="pb-20">
+      {/* Banner Atmosférico do Arquivo de Casos */}
+      <section className="relative overflow-hidden border-b border-stone-800/90 bg-[#0A0A0C]">
+        <div className="absolute inset-0 pointer-events-none select-none">
+          <img
+            src={ARCHIVE_DRAWER_IMG}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="w-full h-full object-cover object-right opacity-45 sm:opacity-65"
           />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0C] via-[#0A0A0C]/90 to-[#0A0A0C]/25" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/55" />
         </div>
 
-        <div className="lg:col-span-4 flex items-center gap-1.5 overflow-x-auto">
-          <button
-            onClick={() => setSelectedDifficulty('all')}
-            type="button"
-            className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedDifficulty === 'all'
-                ? 'border-red-600 bg-red-950/50 text-[#F2EFE9] font-bold'
-                : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Todas ({difficultyCounts.all})
-          </button>
-          <button
-            onClick={() => setSelectedDifficulty('Fácil')}
-            type="button"
-            className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedDifficulty === 'Fácil'
-                ? 'border-emerald-700 bg-emerald-950/40 text-emerald-300 font-bold'
-                : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Fácil ({difficultyCounts.facil})
-          </button>
-          <button
-            onClick={() => setSelectedDifficulty('Intermédio')}
-            type="button"
-            className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedDifficulty === 'Intermédio'
-                ? 'border-amber-700 bg-amber-950/40 text-amber-300 font-bold'
-                : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Intermédio ({difficultyCounts.intermedio})
-          </button>
-          <button
-            onClick={() => setSelectedDifficulty('Difícil')}
-            type="button"
-            className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedDifficulty === 'Difícil'
-                ? 'border-red-700 bg-red-950/40 text-red-300 font-bold'
-                : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Difícil ({difficultyCounts.dificil})
-          </button>
-        </div>
-
-        <div className="lg:col-span-2">
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            aria-label="Filtrar por Categoria"
-            className="w-full bg-[#111114] border border-stone-800 px-3 py-2.5 text-xs text-[#F2EFE9] font-mono focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
-          >
-            <option value="all">Todas as Categorias</option>
-            <option value="Homicídio">Homicídio</option>
-            <option value="Sobrenatural & Fantasmas">Sobrenatural & Fantasmas</option>
-            <option value="Desaparecimento">Desaparecimento</option>
-            <option value="Fraude & Roubo">Fraude & Roubo</option>
-            <option value="Conspiração">Conspiração</option>
-            <option value="Crime Passional">Crime Passional</option>
-            <option value="Oculto & Paranormal">Oculto & Paranormal</option>
-          </select>
-        </div>
-
-        <div className="lg:col-span-2">
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'recent' | 'rating' | 'price-asc' | 'price-desc')}
-            aria-label="Ordenar casos"
-            className="w-full bg-[#111114] border border-stone-800 px-3 py-2.5 text-xs text-[#F2EFE9] font-mono focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
-          >
-            <option value="recent">Ordenar: Mais Recentes</option>
-            <option value="rating">Mais Bem Avaliados 🌟</option>
-            <option value="price-asc">Menor Preço (Kz)</option>
-            <option value="price-desc">Maior Preço (Kz)</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Discreet Personal Browser Progress Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-stone-500 uppercase text-[11px]">O seu registo:</span>
-          <button
-            onClick={() => setSelectedMarkFilter('all')}
-            type="button"
-            className={`px-2.5 py-1 border transition-colors cursor-pointer ${
-              selectedMarkFilter === 'all'
-                ? 'border-stone-500 text-[#F2EFE9] bg-[#111114]'
-                : 'border-stone-800 text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Todos
-          </button>
-          <button
-            onClick={() => setSelectedMarkFilter('unplayed')}
-            type="button"
-            className={`px-2.5 py-1 border transition-colors cursor-pointer ${
-              selectedMarkFilter === 'unplayed'
-                ? 'border-red-700 text-[#F2EFE9] bg-red-950/40'
-                : 'border-stone-800 text-stone-400 hover:text-[#F2EFE9]'
-            }`}
-          >
-            Ainda por jogar
-          </button>
-          <button
-            onClick={() => setSelectedMarkFilter('wishlist')}
-            type="button"
-            className={`px-2.5 py-1 border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-              selectedMarkFilter === 'wishlist'
-                ? 'border-amber-700 text-amber-300 bg-amber-950/30'
-                : 'border-stone-800 text-stone-400 hover:text-amber-300'
-            }`}
-          >
-            <Bookmark className="w-3 h-3" />
-            <span>Quero Jogar ({wishlistCount})</span>
-          </button>
-          <button
-            onClick={() => setSelectedMarkFilter('played')}
-            type="button"
-            className={`px-2.5 py-1 border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-              selectedMarkFilter === 'played'
-                ? 'border-emerald-700 text-emerald-300 bg-emerald-950/30'
-                : 'border-stone-800 text-stone-400 hover:text-emerald-300'
-            }`}
-          >
-            <CheckCheck className="w-3 h-3" />
-            <span>Já Jogados ({playedCount})</span>
-          </button>
-        </div>
-        <span className="text-[11px] text-stone-500">
-          Marcadores guardados apenas neste navegador
-        </span>
-      </div>
-
-      {/* Cases Grid */}
-      {filteredCases.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-          {filteredCases.map((c) => {
-            return (
-              <article
-                key={c.id}
-                onClick={() => onSelectCase(c.id)}
-                className="group cursor-pointer flex flex-col justify-between bg-[#111114] border border-stone-800 hover:border-stone-600 transition-all duration-200 hover:-translate-y-0.5"
-              >
-                <div>
-                  {/* Top Dossier Header Bar: High-Contrast Case Number + Difficulty */}
-                  <div className="bg-[#0B0B0E] border-b border-stone-800 px-4 py-3 flex items-center justify-between gap-2">
-                    <CaseNumberPlate caseNumber={c.caseNumber} />
-                    <DifficultyPlate difficulty={c.difficulty} />
-                  </div>
-
-                  {/* Cover Image Frame */}
-                  <div className="relative aspect-[4/3] bg-[#0A0A0C] border-b border-stone-800 overflow-hidden flex items-center justify-center">
-                    {c.coverImage ? (
-                      <SafeImage
-                        src={c.coverImage}
-                        alt={c.title}
-                        fallbackLabel={c.caseNumber}
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="text-center px-4 space-y-1.5">
-                        <div className="text-xs font-mono text-red-400 font-bold">{c.caseNumber}</div>
-                        <div className="text-[11px] font-mono text-stone-500 uppercase">Arquivo Confidencial</div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Card Body */}
-                  <div className="p-5 space-y-3.5">
-                    {/* Prominent Colored Location Plate */}
-                    <LocationPlate countryRegion={c.countryRegion} location={c.location} />
-
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
-                        {c.category} · {c.estimatedDuration}
-                      </div>
-                      <h2 className="text-xl font-cinzel font-bold text-[#F2EFE9] group-hover:text-red-400 transition-colors leading-snug">
-                        {c.title}
-                      </h2>
-                    </div>
-
-                    <p className="text-xs sm:text-sm text-stone-300 leading-relaxed line-clamp-2">
-                      {c.shortSummary}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Bottom Baseline: Rating 🌟 + Price + Action + Personal Progress */}
-                <div className="bg-[#0C0C0F] border-t border-stone-800 px-5 py-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <RatingBadge average={c.ratingAverage} count={c.ratingCount} compact />
-                      <div className="font-mono text-lg font-bold text-[#F2EFE9] tabular-nums">
-                        {c.priceKz.toLocaleString('pt-AO')}{' '}
-                        <span className="text-xs text-emerald-400">Kz</span>
-                      </div>
-                    </div>
-
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#19191F] group-hover:bg-red-700 border border-stone-700 group-hover:border-red-600 text-xs font-mono font-bold uppercase tracking-wider text-[#F2EFE9] transition-colors shrink-0">
-                      <span>Abrir</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-
-                  {/* Discreet Já Jogado / Quero Jogar buttons */}
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex items-center gap-2 pt-2.5 border-t border-stone-800/70"
-                  >
-                    <button
-                      onClick={() => toggleMark(c.id, 'played')}
-                      type="button"
-                      aria-pressed={marks[c.id] === 'played'}
-                      className={`flex-1 py-1.5 px-2 border text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                        marks[c.id] === 'played'
-                          ? 'border-emerald-600 bg-emerald-950/60 text-emerald-200 font-bold'
-                          : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-stone-100 hover:border-stone-600'
-                      }`}
-                    >
-                      <CheckCheck className="w-3 h-3 shrink-0" />
-                      <span>Já Jogado</span>
-                    </button>
-                    <button
-                      onClick={() => toggleMark(c.id, 'wishlist')}
-                      type="button"
-                      aria-pressed={marks[c.id] === 'wishlist'}
-                      className={`flex-1 py-1.5 px-2 border text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                        marks[c.id] === 'wishlist'
-                          ? 'border-amber-600 bg-amber-950/60 text-amber-200 font-bold'
-                          : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-stone-100 hover:border-stone-600'
-                      }`}
-                    >
-                      <Bookmark className="w-3 h-3 shrink-0" />
-                      <span>Quero Jogar</span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="border border-stone-800 bg-[#111114] p-12 text-center space-y-4">
-          <FileSearch className="w-8 h-8 text-stone-500 mx-auto" />
-          <div className="space-y-1">
-            <h2 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
-              Nenhum processo encontrado
-            </h2>
-            <p className="text-xs font-mono text-stone-400 max-w-sm mx-auto">
-              Nenhum inquérito corresponde aos critérios seleccionados. Ajuste a pesquisa ou a região.
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-3 max-w-2xl">
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
+              ARQUIVO POLICIAL · {publishedCases.length} PROCESSOS PUBLICADOS
+            </div>
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-cinzel font-black text-[#F2EFE9] tracking-tight">
+              Arquivo de Casos
+            </h1>
+            <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+              Explore a nossa colecção de processos criminais físicos digitalizados. Casos situados em Angola beneficiam de tarifa nacional acessível em Kwanzas.
             </p>
           </div>
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedDifficulty('all');
-              setSelectedCategory('all');
-              setSelectedRegion('all');
-              setSelectedMarkFilter('all');
-              setSortBy('recent');
-            }}
-            type="button"
-            className="px-4 py-2 border border-stone-700 hover:border-stone-500 text-xs font-mono text-[#F2EFE9] transition-colors cursor-pointer"
-          >
-            Limpar Filtros
-          </button>
+
+          {/* Filtro Regional Segmentado */}
+          <div className="flex flex-wrap items-center border border-stone-800 bg-[#0E0E12]/95 p-1 self-start lg:self-end max-w-full">
+            <button
+              onClick={() => setSelectedRegion('all')}
+              type="button"
+              className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                selectedRegion === 'all'
+                  ? 'bg-red-700 text-white font-bold'
+                  : 'text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Todos ({regionCounts.all})
+            </button>
+            <button
+              onClick={() => setSelectedRegion('angola')}
+              type="button"
+              className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                selectedRegion === 'angola'
+                  ? 'bg-red-700 text-white font-bold'
+                  : 'text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Angola ({regionCounts.angola})
+            </button>
+            <button
+              onClick={() => setSelectedRegion('internacional')}
+              type="button"
+              className={`px-3.5 py-2 text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                selectedRegion === 'internacional'
+                  ? 'bg-red-700 text-white font-bold'
+                  : 'text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Internacional ({regionCounts.international})
+            </button>
+          </div>
         </div>
-      )}
+      </section>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-8">
+        {/* Barra de Pesquisa, Dificuldade, Categoria e Ordenação */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center border-b border-stone-800 pb-6">
+          <div className="lg:col-span-4 relative">
+            <Search className="w-4 h-4 text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Pesquisar por título, caso, vítima ou local..."
+              className="w-full bg-[#111116] border border-stone-800 pl-10 pr-4 py-2.5 text-xs text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 font-mono transition-colors"
+            />
+          </div>
+
+          <div className="lg:col-span-4 flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+            <button
+              onClick={() => setSelectedDifficulty('all')}
+              type="button"
+              className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedDifficulty === 'all'
+                  ? 'border-red-600 bg-red-950/50 text-[#F2EFE9] font-bold'
+                  : 'border-stone-800 bg-[#111116] text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Todos ({difficultyCounts.all})
+            </button>
+            <button
+              onClick={() => setSelectedDifficulty('Fácil')}
+              type="button"
+              className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedDifficulty === 'Fácil'
+                  ? 'border-emerald-700 bg-emerald-950/40 text-emerald-300 font-bold'
+                  : 'border-stone-800 bg-[#111116] text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Fácil ({difficultyCounts.facil})
+            </button>
+            <button
+              onClick={() => setSelectedDifficulty('Intermédio')}
+              type="button"
+              className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedDifficulty === 'Intermédio'
+                  ? 'border-amber-700 bg-amber-950/40 text-amber-300 font-bold'
+                  : 'border-stone-800 bg-[#111116] text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Intermédio ({difficultyCounts.intermedio})
+            </button>
+            <button
+              onClick={() => setSelectedDifficulty('Difícil')}
+              type="button"
+              className={`px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedDifficulty === 'Difícil'
+                  ? 'border-red-700 bg-red-950/40 text-red-300 font-bold'
+                  : 'border-stone-800 bg-[#111116] text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Difícil ({difficultyCounts.dificil})
+            </button>
+          </div>
+
+          <div className="lg:col-span-2">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              aria-label="Filtrar por Categoria"
+              className="w-full bg-[#111116] border border-stone-800 px-3 py-2.5 text-xs text-[#F2EFE9] font-mono focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
+            >
+              <option value="all">Todas as Categorias</option>
+              <option value="Homicídio">Homicídio</option>
+              <option value="Sobrenatural & Fantasmas">Sobrenatural & Fantasmas</option>
+              <option value="Desaparecimento">Desaparecimento</option>
+              <option value="Fraude & Roubo">Fraude & Roubo</option>
+              <option value="Conspiração">Conspiração</option>
+              <option value="Crime Passional">Crime Passional</option>
+              <option value="Oculto & Paranormal">Oculto & Paranormal</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'recent' | 'rating' | 'price-asc' | 'price-desc')}
+              aria-label="Ordenar casos"
+              className="w-full bg-[#111116] border border-stone-800 px-3 py-2.5 text-xs text-[#F2EFE9] font-mono focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
+            >
+              <option value="recent">Ordenar: Mais Recentes</option>
+              <option value="rating">Mais Bem Avaliados 🌟</option>
+              <option value="price-asc">Menor Preço (Kz)</option>
+              <option value="price-desc">Maior Preço (Kz)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Barra de Registo Pessoal no Navegador */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-stone-500 uppercase text-[11px]">O seu registo:</span>
+            <button
+              onClick={() => setSelectedMarkFilter('all')}
+              type="button"
+              className={`px-2.5 py-1 border transition-colors cursor-pointer ${
+                selectedMarkFilter === 'all'
+                  ? 'border-stone-500 text-[#F2EFE9] bg-[#111116]'
+                  : 'border-stone-800 text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Todos
+            </button>
+            <button
+              onClick={() => setSelectedMarkFilter('unplayed')}
+              type="button"
+              className={`px-2.5 py-1 border transition-colors cursor-pointer ${
+                selectedMarkFilter === 'unplayed'
+                  ? 'border-red-700 text-[#F2EFE9] bg-red-950/40'
+                  : 'border-stone-800 text-stone-400 hover:text-[#F2EFE9]'
+              }`}
+            >
+              Ainda por jogar
+            </button>
+            <button
+              onClick={() => setSelectedMarkFilter('wishlist')}
+              type="button"
+              className={`px-2.5 py-1 border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                selectedMarkFilter === 'wishlist'
+                  ? 'border-amber-700 text-amber-300 bg-amber-950/30'
+                  : 'border-stone-800 text-stone-400 hover:text-amber-300'
+              }`}
+            >
+              <Bookmark className="w-3 h-3" />
+              <span>Quero Jogar ({wishlistCount})</span>
+            </button>
+            <button
+              onClick={() => setSelectedMarkFilter('played')}
+              type="button"
+              className={`px-2.5 py-1 border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                selectedMarkFilter === 'played'
+                  ? 'border-emerald-700 text-emerald-300 bg-emerald-950/30'
+                  : 'border-stone-800 text-stone-400 hover:text-emerald-300'
+              }`}
+            >
+              <CheckCheck className="w-3 h-3" />
+              <span>Já Jogados ({playedCount})</span>
+            </button>
+          </div>
+          <span className="text-[11px] text-stone-500">
+            Marcadores guardados apenas neste navegador
+          </span>
+        </div>
+
+        {/* Listagem dos Processos em Pastas Físicas Digitalizadas */}
+        {filteredCases.length > 0 ? (
+          showDualSections ? (
+            <div className="space-y-14">
+              {/* Secção Nacional · Angola */}
+              <section className="space-y-6">
+                <div className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-800 pb-4">
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-widest text-emerald-400">
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Secção Nacional · Angola ({angolaCases.length})</span>
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-cinzel font-bold text-[#F2EFE9]">
+                      Investigações em Angola
+                    </h2>
+                  </div>
+                  <p className="text-xs font-mono text-stone-400">
+                    Edições locais com tarifa reduzida em Kwanzas
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                  {angolaCases.map((c) => (
+                    <CaseFolderCard
+                      key={c.id}
+                      caseItem={c}
+                      onSelect={onSelectCase}
+                      mark={marks[c.id] || null}
+                      onToggleMark={toggleMark}
+                      stampLabel="CONFIDENCIAL"
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* Secção Internacional */}
+              <section className="space-y-6">
+                <div className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-800 pb-4">
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-widest text-red-400">
+                      <Globe2 className="w-3.5 h-3.5" />
+                      <span>Secção Internacional ({internationalCases.length})</span>
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-cinzel font-bold text-[#F2EFE9]">
+                      Arquivos Internacionais
+                    </h2>
+                  </div>
+                  <p className="text-xs font-mono text-stone-400">
+                    Casos policiais internacionais traduzidos em português
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                  {internationalCases.map((c) => (
+                    <CaseFolderCard
+                      key={c.id}
+                      caseItem={c}
+                      onSelect={onSelectCase}
+                      mark={marks[c.id] || null}
+                      onToggleMark={toggleMark}
+                      stampLabel="ARQUIVO CRIMINAL"
+                    />
+                  ))}
+                  <ComingSoonArchiveCard />
+                </div>
+              </section>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+              {filteredCases.map((c) => {
+                const isAngola = (c.countryRegion || '').toLowerCase().includes('angola');
+                return (
+                  <CaseFolderCard
+                    key={c.id}
+                    caseItem={c}
+                    onSelect={onSelectCase}
+                    mark={marks[c.id] || null}
+                    onToggleMark={toggleMark}
+                    stampLabel={isAngola ? 'CONFIDENCIAL' : 'ARQUIVO CRIMINAL'}
+                  />
+                );
+              })}
+              <ComingSoonArchiveCard />
+            </div>
+          )
+        ) : (
+          <div className="border border-stone-800 bg-[#111116] p-12 text-center space-y-4">
+            <FileSearch className="w-8 h-8 text-stone-500 mx-auto" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+                Nenhum processo encontrado
+              </h2>
+              <p className="text-xs font-mono text-stone-400 max-w-sm mx-auto">
+                Nenhum inquérito corresponde aos critérios seleccionados. Ajuste a pesquisa ou a região.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedDifficulty('all');
+                setSelectedCategory('all');
+                setSelectedRegion('all');
+                setSelectedMarkFilter('all');
+                setSortBy('recent');
+              }}
+              type="button"
+              className="px-4 py-2 border border-stone-700 hover:border-stone-500 text-xs font-mono text-[#F2EFE9] transition-colors cursor-pointer"
+            >
+              Limpar Filtros
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
