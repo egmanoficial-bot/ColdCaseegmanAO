@@ -10,10 +10,13 @@ import { INITIAL_CASES } from './src/data/initialCases.ts';
 import type { AdminUser } from './src/types/case.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
+const ROOT_DIR = process.cwd();
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.npm_lifecycle_event === 'start' &&
+    fs.existsSync(path.resolve(ROOT_DIR, 'dist', 'index.html')));
 
 // Persistent local directories (used for ratings cache and optional local preview fallback)
-const ROOT_DIR = process.cwd();
 const DATA_DIR = path.resolve(ROOT_DIR, 'data');
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const PUBLIC_PREVIEWS_DIR = path.resolve(UPLOADS_DIR, 'public_previews');
@@ -459,6 +462,8 @@ async function startServer() {
       reqPath === '/tsconfig.json' ||
       reqPath === '/walkthrough.md' ||
       reqPath === '/security_spec.md' ||
+      reqPath === '/readme.md' ||
+      reqPath === '/render.yaml' ||
       reqPath === '/eslint.config.mjs' ||
       reqPath.endsWith('.rules')
     ) {
@@ -643,6 +648,11 @@ async function startServer() {
       console.warn('Aviso ao eliminar imagem:', e);
     }
     res.json({ deleted: false });
+  });
+
+  // Health check endpoint for free Node hosting (Render, Railway, Cloud Run, UptimeRobot)
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
   });
 
   // Public Ratings (no login required, 1 vote per visitor per case)
