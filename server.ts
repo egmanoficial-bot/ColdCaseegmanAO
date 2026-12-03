@@ -434,6 +434,86 @@ async function isCasePublishedInFirestoreOrSeed(caseId: string): Promise<boolean
   }
 }
 
+async function resolveCaseMetadataForAdmin(
+  caseId: string,
+  adminBearerToken: string
+): Promise<{ caseNumber: string; title: string } | null> {
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/cases/${encodeURIComponent(
+      caseId
+    )}`;
+    const resp = await fetch(endpoint, {
+      headers: {
+        Authorization: `Bearer ${adminBearerToken}`
+      }
+    });
+    if (resp.ok) {
+      const doc = (await resp.json()) as {
+        fields?: {
+          caseNumber?: { stringValue?: string };
+          title?: { stringValue?: string };
+        };
+      };
+      const caseNumber = doc?.fields?.caseNumber?.stringValue?.trim();
+      const title = doc?.fields?.title?.stringValue?.trim();
+      if (caseNumber && title) {
+        return {
+          caseNumber: caseNumber.slice(0, 40),
+          title: title.slice(0, 180)
+        };
+      }
+    }
+  } catch {
+    // Fall back to seed catalog check below
+  }
+
+  const seeded = INITIAL_CASES.find((c) => c.id === caseId);
+  if (seeded) {
+    return {
+      caseNumber: seeded.caseNumber.slice(0, 40),
+      title: seeded.title.slice(0, 180)
+    };
+  }
+  return null;
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRandomCodeGroup(length: number): string {
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+  }
+  return out;
+}
+
+function generateCaseEvaluationCode(caseId: string, caseNumber: string): {
+  purchaseId: string;
+  evaluationCode: string;
+  codeHash: string;
+} {
+  const sanitizedTag = (caseNumber || caseId)
+    .toUpperCase()
+    .replace(/CASO/g, '')
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6) || 'DOSSIE';
+
+  const evaluationCode = `CC-${sanitizedTag}-${generateRandomCodeGroup(4)}-${generateRandomCodeGroup(
+    4
+  )}-${generateRandomCodeGroup(4)}`;
+
+  const codeHash = crypto
+    .createHash('sha256')
+    .update(`${evaluationCode}:${caseId}`)
+    .digest('hex');
+
+  const purchaseId = `pur_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+
+  return { purchaseId, evaluationCode, codeHash };
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -609,6 +689,79 @@ async function startServer() {
       provider: configured ? 'cloudinary' : 'temporary_local'
     });
   });
+
+  // Admin-only cryptographic generation of unique case-bound evaluation codes
+  app.post(
+    '/api/admin/purchases/generate-code',
+    requireAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(`purchase-code:${ip}`, 60, 10 * 60 * 1000)) {
+          res.status(429).json({
+            error: 'Demasiados pedidos seguidos. Aguarde alguns minutos.'
+          });
+          return;
+        }
+
+        const rawCaseId = typeof req.body?.caseId === 'string' ? req.body.caseId.trim() : '';
+        if (!isValidCaseId(rawCaseId)) {
+          res.status(400).json({ error: 'Caso selecionado inválido.' });
+          return;
+        }
+
+        const rawAmount = Number(req.body?.amountPaidKz);
+        if (!Number.isFinite(rawAmount) || rawAmount < 0 || rawAmount > 10000000) {
+          res.status(400).json({
+            error: 'O valor pago deve ser um número válido entre 0 e 10.000.000 Kz.'
+          });
+          return;
+        }
+        const amountPaidKz = Math.round(rawAmount);
+
+        const rawCustomerName =
+          typeof req.body?.customerName === 'string' ? req.body.customerName.trim() : '';
+        const customerName = rawCustomerName.replace(/[\r\n\t]+/g, ' ').slice(0, 140);
+
+        const authHeader = req.headers.authorization || '';
+        const idToken = authHeader.startsWith('Bearer ')
+          ? authHeader.slice('Bearer '.length).trim()
+          : '';
+
+        const resolvedCase = await resolveCaseMetadataForAdmin(rawCaseId, idToken);
+        const fallbackCaseNumber =
+          typeof req.body?.caseNumber === 'string' ? req.body.caseNumber.trim().slice(0, 40) : '';
+        const fallbackTitle =
+          typeof req.body?.caseTitle === 'string' ? req.body.caseTitle.trim().slice(0, 180) : '';
+
+        const caseNumber = resolvedCase?.caseNumber || fallbackCaseNumber;
+        const caseTitle = resolvedCase?.title || fallbackTitle;
+
+        if (!resolvedCase && (!caseNumber || !caseTitle)) {
+          res.status(404).json({ error: 'Caso não encontrado para associar a compra.' });
+          return;
+        }
+
+        const { purchaseId, evaluationCode, codeHash } = generateCaseEvaluationCode(
+          rawCaseId,
+          caseNumber
+        );
+
+        res.json({
+          purchaseId,
+          caseId: rawCaseId,
+          caseNumber,
+          caseTitle,
+          customerName,
+          amountPaidKz,
+          evaluationCode,
+          codeHash
+        });
+      } catch {
+        res.status(500).json({ error: 'Falha ao gerar código seguro de avaliação.' });
+      }
+    }
+  );
 
   app.delete('/api/uploads', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';

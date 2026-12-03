@@ -271,6 +271,7 @@ export default function App() {
               onViewAsClient={() => handleNavigate('catalog')}
               cases={adminCases}
               onCasesUpdated={reloadCases}
+              onNotify={showToast}
             />
           ) : (
             <div className="max-w-md mx-auto px-6 py-20 space-y-6">

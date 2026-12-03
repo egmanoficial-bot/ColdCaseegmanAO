@@ -133,6 +133,50 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSha256(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidPurchase(data, purchaseId) {
+      return data.keys().hasAll([
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'customerName',
+          'amountPaidKz', 'codeHash', 'codeUsed',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'customerName',
+          'amountPaidKz', 'codeHash', 'codeUsed',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == purchaseId
+        && isValidId(data.caseId)
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.customerName is string && data.customerName.size() <= 140
+        && data.amountPaidKz is number && data.amountPaidKz >= 0 && data.amountPaidKz <= 10000000
+        && isValidSha256(data.codeHash)
+        && data.codeUsed is bool
+        && data.createdByUid is string && data.createdByUid == request.auth.uid
+        && data.createdByEmail is string && data.createdByEmail == request.auth.token.email && data.createdByEmail.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseCode(data, codeHashId) {
+      return data.keys().hasAll([
+          'codeHash', 'purchaseId', 'caseId', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash', 'purchaseId', 'caseId', 'createdByUid', 'createdAt'
+        ])
+        && data.codeHash == codeHashId
+        && isValidSha256(data.codeHash)
+        && isValidId(data.purchaseId)
+        && isValidId(data.caseId)
+        && data.createdByUid is string && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
     // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
     match /cases/{caseId} {
       allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
@@ -165,6 +209,51 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(adminUid) && isValidAdmin(incoming(), adminUid)
         && incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // Admin-only Purchase Records (zero plaintext evaluation codes stored)
+    match /purchases/{purchaseId} {
+      allow get: if isAdmin() && isValidId(purchaseId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(purchaseId)
+        && isValidPurchase(incoming(), purchaseId)
+        && incoming().codeUsed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
+        && existsAfter(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash));
+      allow update: if isAdmin()
+        && isValidId(purchaseId)
+        && isValidPurchase(incoming(), purchaseId)
+        && incoming().id == existing().id
+        && incoming().caseId == existing().caseId
+        && incoming().caseNumber == existing().caseNumber
+        && incoming().caseTitle == existing().caseTitle
+        && incoming().customerName == existing().customerName
+        && incoming().amountPaidKz == existing().amountPaidKz
+        && incoming().codeHash == existing().codeHash
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['codeUsed', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Unique Evaluation Code Registry keyed strictly by SHA-256 hash (zero plaintext codes)
+    match /purchaseCodes/{codeHash} {
+      allow get: if isAdmin() && isValidSha256(codeHash);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidSha256(codeHash)
+        && isValidPurchaseCode(incoming(), codeHash)
+        && !exists(/databases/$(database)/documents/purchaseCodes/$(codeHash))
+        && existsAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId))
+        && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.caseId == incoming().caseId
+        && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.codeHash == codeHash
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

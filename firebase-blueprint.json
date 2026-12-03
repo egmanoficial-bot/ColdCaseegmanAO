@@ -115,6 +115,52 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "name", "role", "createdAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Manual WhatsApp purchase record registered by verified admin with SHA-256 hashed evaluation code (plaintext code never persisted)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "amountPaidKz": { "type": "number" },
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "codeUsed": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "caseId",
+        "caseNumber",
+        "caseTitle",
+        "customerName",
+        "amountPaidKz",
+        "codeHash",
+        "codeUsed",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PurchaseCode": {
+      "title": "PurchaseCode",
+      "description": "Uniqueness index keyed by SHA-256 codeHash binding each evaluation code 1:1 to a single purchase and case",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "purchaseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "purchaseId", "caseId", "createdByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -129,6 +175,14 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/Admin" },
       "description": "Authorized administrator registry"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Admin-only purchase records and SHA-256 evaluation code hashes for confirmed WhatsApp orders"
+    },
+    "/purchaseCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/PurchaseCode" },
+      "description": "Admin-only uniqueness registry keyed by SHA-256 codeHash binding evaluation codes exclusively to one purchase and case"
     }
   }
 }

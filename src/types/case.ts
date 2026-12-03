@@ -99,6 +99,34 @@ export interface AdminUser {
   lastLogin: string;
 }
 
+export interface PurchaseRecord {
+  id: string;
+  caseId: string;
+  caseNumber: string;
+  caseTitle: string;
+  customerName: string;
+  amountPaidKz: number;
+  codeHash: string;
+  codeUsed: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatedPurchaseResult {
+  purchase: PurchaseRecord;
+  evaluationCode: string;
+}
+
+export interface CreatePurchaseInput {
+  caseId: string;
+  caseNumber: string;
+  caseTitle: string;
+  customerName?: string;
+  amountPaidKz: number;
+}
+
 export interface Suspect {
   id: string;
   name: string;

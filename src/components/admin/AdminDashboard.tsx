@@ -1,6 +1,8 @@
-import React, { useState, useMemo } from 'react';
-import { ColdCaseItem, PublicationStatus, AdminUser } from '../../types/case';
+import React, { useState, useMemo, useEffect } from 'react';
+import { ColdCaseItem, PublicationStatus, AdminUser, PurchaseRecord } from '../../types/case';
 import { caseStorage } from '../../services/caseStorage';
+import { purchaseStorage } from '../../services/purchaseStorage';
+import { AdminPurchasesSection } from './AdminPurchasesSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import {
@@ -14,7 +16,9 @@ import {
   RefreshCw,
   FileText,
   Lock,
-  MapPin
+  MapPin,
+  Receipt,
+  FolderOpen
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -26,6 +30,7 @@ interface AdminDashboardProps {
   onViewAsClient: () => void;
   cases: ColdCaseItem[];
   onCasesUpdated: () => void;
+  onNotify?: (message: string) => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -36,11 +41,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onPreviewCase,
   onViewAsClient,
   cases,
-  onCasesUpdated
+  onCasesUpdated,
+  onNotify
 }) => {
+  const [activeTab, setActiveTab] = useState<'cases' | 'purchases'>('cases');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>(() => purchaseStorage.getPurchases());
+  const [purchasePermissionError, setPurchasePermissionError] = useState<string | null>(() =>
+    purchaseStorage.getPermissionError()
+  );
+
+  useEffect(() => {
+    setPurchases(purchaseStorage.getPurchases());
+    setPurchasePermissionError(purchaseStorage.getPermissionError());
+    const unsub = purchaseStorage.subscribe(() => {
+      setPurchases(purchaseStorage.getPurchases());
+      setPurchasePermissionError(purchaseStorage.getPermissionError());
+    });
+    return () => unsub();
+  }, []);
 
   const metrics = useMemo(() => {
     return {
@@ -182,33 +203,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </div>
 
-      {/* Private Vault Security Notice */}
-      <div className="bg-[#111114] border border-red-900/70 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <Lock className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-          <div className="text-xs text-stone-300 leading-relaxed space-y-1">
-            <div className="font-mono font-bold text-red-400 uppercase">
-              Proteção da Área Privada & Entrega Manual
-            </div>
-            <p>
-              A solução confidencial permanece isolada no servidor privado. Os clientes consultam apenas os dados públicos autorizados e solicitam o PDF completo manualmente via WhatsApp.
-            </p>
-          </div>
-        </div>
+      {/* Admin Workspace Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-stone-800 pb-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab('cases')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
+            activeTab === 'cases'
+              ? 'bg-red-950/60 text-[#F2EFE9] border-red-700 font-bold'
+              : 'bg-[#111114] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
+          }`}
+        >
+          <FolderOpen className="w-4 h-4 text-red-400" />
+          <span>Casos & Dossiês ({cases.length})</span>
+        </button>
 
         <button
-          onClick={handleResetDefaults}
           type="button"
-          className="text-[11px] font-mono text-stone-400 hover:text-amber-400 whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors cursor-pointer bg-[#0A0A0C] px-3 py-2 border border-stone-800 hover:border-amber-700"
-          title="Restaurar base de dados padrão"
+          onClick={() => setActiveTab('purchases')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
+            activeTab === 'purchases'
+              ? 'bg-red-950/60 text-[#F2EFE9] border-red-700 font-bold'
+              : 'bg-[#111114] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
+          }`}
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Restaurar Base Padrão</span>
+          <Receipt className="w-4 h-4 text-emerald-400" />
+          <span>Registo de Compras & Códigos ({purchases.length})</span>
         </button>
       </div>
 
-      {/* Search & Status Filter Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+      {activeTab === 'purchases' ? (
+        <AdminPurchasesSection
+          cases={cases}
+          purchases={purchases}
+          permissionError={purchasePermissionError}
+          onNotify={(msg) => onNotify?.(msg)}
+        />
+      ) : (
+        <>
+          {/* Private Vault Security Notice */}
+          <div className="bg-[#111114] border border-red-900/70 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <Lock className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div className="text-xs text-stone-300 leading-relaxed space-y-1">
+                <div className="font-mono font-bold text-red-400 uppercase">
+                  Proteção da Área Privada & Entrega Manual
+                </div>
+                <p>
+                  A solução confidencial permanece isolada no servidor privado. Os clientes consultam apenas os dados públicos autorizados e solicitam o PDF completo manualmente via WhatsApp.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={handleResetDefaults}
+              type="button"
+              className="text-[11px] font-mono text-stone-400 hover:text-amber-400 whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors cursor-pointer bg-[#0A0A0C] px-3 py-2 border border-stone-800 hover:border-amber-700"
+              title="Restaurar base de dados padrão"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Restaurar Base Padrão</span>
+            </button>
+          </div>
+
+          {/* Search & Status Filter Bar */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
           <input
@@ -447,6 +506,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };
