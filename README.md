@@ -33,7 +33,7 @@ Plataforma editorial de dossiês criminais em PDF (edições de Angola e Interna
 2. Clique em **New + → Blueprint** (ou **Web Service**) e selecione o repositório `cold-case`.
 3. Se criar como **Web Service** manual, confirme:
    - **Instance Type:** `Free`
-   - **Build Command:** `npm install && npm run build`
+   - **Build Command:** `bun install --frozen-lockfile && bun run build`
    - **Start Command:** `NODE_ENV=production node server.ts`
    - **Health Check Path:** `/api/health`
 4. Em **Environment Variables**, adicione:
