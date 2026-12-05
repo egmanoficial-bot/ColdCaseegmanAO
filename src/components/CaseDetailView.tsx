@@ -21,7 +21,7 @@ import {
   Copy,
   Home
 } from 'lucide-react';
-import { RatingBadge, CaseRatingBox, formatRatingPt } from './StarRating';
+import { RatingBadge, CaseRatingBox } from './StarRating';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
@@ -634,13 +634,16 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-[11px] font-mono text-stone-400">
-                Express: <strong className="text-[#F2EFE9] select-all">942874297</strong> · Classificação:{' '}
-                <strong className="text-amber-300 tabular-nums">
-                  {caseItem.ratingCount && caseItem.ratingCount > 0
-                    ? `${formatRatingPt(caseItem.ratingAverage || 0)} 🌟 (${caseItem.ratingCount})`
-                    : 'Sem votos ainda'}
-                </strong>
+              <div className="text-[11px] font-mono text-stone-400 flex flex-wrap items-center gap-2">
+                <span>
+                  Express: <strong className="text-[#F2EFE9] select-all">942874297</strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <RatingBadge
+                  average={caseItem.ratingAverage}
+                  count={caseItem.ratingCount}
+                  compact
+                />
               </div>
             </div>
 
@@ -716,13 +719,12 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
         </div>
       </section>
 
-      {/* Avaliações da Comunidade (1-5 estrelas) */}
+      {/* Avaliações Verificadas (1-5 estrelas) */}
       <CaseRatingBox
         caseId={caseItem.id}
         caseNumber={caseItem.caseNumber}
         ratingAverage={caseItem.ratingAverage}
         ratingCount={caseItem.ratingCount}
-        userRating={caseItem.userRating}
       />
 
       {/* Outros Casos para Investigar */}

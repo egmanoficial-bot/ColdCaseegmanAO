@@ -9,36 +9,43 @@ interface HowItWorksViewProps {
 
 export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog }) => {
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-16">
-      {/* Header Editorial com Pastas Top Secret */}
-      <header className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b border-stone-800 pb-12">
-        <div className="lg:col-span-7 space-y-4">
-          <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
-            Guia do Investigador
-          </div>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-cinzel font-black text-[#F2EFE9] leading-tight">
-            Como Funciona o COLD CASE
-          </h1>
-          <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-2xl">
-            Cada inquérito da COLD CASE é um quebra-cabeça forense concebido para ser jogado fora de ecrãs complexos. Recebe os autos em PDF, analisa laudos médicos, confronta depoimentos e descobre quem cometeu o crime.
-          </p>
+    <div className="pb-16">
+      {/* Header Editorial Cinematográfico com Imagem Sobreposta Atrás do Texto */}
+      <section className="relative overflow-hidden border-b border-stone-800/90 bg-[#0A0A0C]">
+        <div className="absolute inset-0 pointer-events-none select-none">
+          <img
+            src={MANILA_FOLDERS_IMG}
+            alt=""
+            aria-hidden="true"
+            loading="eager"
+            decoding="async"
+            className="w-full h-full object-cover object-right opacity-55 sm:opacity-75"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0C] via-[#0A0A0C]/90 lg:via-[#0A0A0C]/75 to-[#0A0A0C]/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/70" />
         </div>
 
-        <div className="lg:col-span-5">
-          <div className="aspect-[4/3] bg-[#0B0B0E] border border-stone-800 overflow-hidden">
-            <img
-              src={MANILA_FOLDERS_IMG}
-              alt="Dossiês policiais confidenciais COLD CASE"
-              loading="eager"
-              decoding="async"
-              className="w-full h-full object-cover"
-            />
+        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 lg:py-24">
+          <div className="max-w-2xl space-y-5">
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
+              Guia do Investigador
+            </div>
+            <h1
+              className="text-3xl sm:text-4xl lg:text-5xl font-cinzel font-black text-[#F2EFE9] leading-tight uppercase"
+              style={{ textWrap: 'balance' }}
+            >
+              Como Funciona o COLD CASE
+            </h1>
+            <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
+              Cada inquérito da COLD CASE é um quebra-cabeça forense concebido para ser jogado fora de ecrãs complexos. Recebe os autos em PDF, analisa laudos médicos, confronta depoimentos e descobre quem cometeu o crime.
+            </p>
           </div>
         </div>
-      </header>
+      </section>
 
-      {/* Modos de Investigação */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-0 border-b border-stone-800 pb-14">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 space-y-16">
+        {/* Modos de Investigação */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-0 border-b border-stone-800 pb-14">
         <div className="md:pr-10 space-y-5">
           <div className="space-y-1">
             <span className="text-xs font-mono font-bold text-red-500 uppercase">Formato 01</span>
@@ -180,6 +187,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
           <span>Ir para o Arquivo</span>
           <ArrowRight className="w-4 h-4" />
         </button>
+      </div>
       </div>
     </div>
   );

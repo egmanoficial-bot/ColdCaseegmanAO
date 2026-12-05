@@ -161,6 +161,34 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["codeHash", "purchaseId", "caseId", "createdByUid", "createdAt"]
+    },
+    "Rating": {
+      "title": "Rating",
+      "description": "Immutable purchase-verified case star rating (1-5) keyed by SHA-256 codeHash, containing zero plaintext codes and zero customer PII",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "caseId", "caseNumber", "caseTitle", "rating", "createdAt"]
+    },
+    "CaseRatingSummary": {
+      "title": "CaseRatingSummary",
+      "description": "Public aggregated rating metrics per case maintained atomically alongside /ratings creation via hardened Firestore security rules",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ratingSum": { "type": "integer", "minimum": 0 },
+        "ratingCount": { "type": "integer", "minimum": 0 },
+        "ratingAverage": { "type": "number", "minimum": 0, "maximum": 5 },
+        "lastRatingId": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "ratingSum", "ratingCount", "ratingAverage", "lastRatingId", "updatedAt"]
     }
   },
   "firestore": {
@@ -183,6 +211,14 @@
     "/purchaseCodes/{codeHash}": {
       "schema": { "$ref": "#/entities/PurchaseCode" },
       "description": "Admin-only uniqueness registry keyed by SHA-256 codeHash binding evaluation codes exclusively to one purchase and case"
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/Rating" },
+      "description": "Immutable purchase-verified ratings keyed by SHA-256 codeHash; strictly admin-readable and atomic single-use create-only when rules validate purchaseCodes"
+    },
+    "/caseRatingSummaries/{caseId}": {
+      "schema": { "$ref": "#/entities/CaseRatingSummary" },
+      "description": "Public aggregated star rating averages and counts per case; updated strictly atomically alongside a valid /ratings/{codeHash} creation"
     }
   }
 }

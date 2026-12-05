@@ -9,6 +9,12 @@ import firebaseConfig from './firebase-applet-config.json' with { type: 'json' }
 import { INITIAL_CASES } from './src/data/initialCases.ts';
 import type { AdminUser } from './src/types/case.ts';
 
+import {
+  generateCaseEvaluationCode,
+  preparePurchaseVerifiedRatingHash,
+  RatingServiceError
+} from './server/ratingService.ts';
+
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
 const IS_PROD =
@@ -16,14 +22,9 @@ const IS_PROD =
   (process.env.npm_lifecycle_event === 'start' &&
     fs.existsSync(path.resolve(ROOT_DIR, 'dist', 'index.html')));
 
-// Persistent local directories (used for ratings cache and optional local preview fallback)
-const DATA_DIR = path.resolve(ROOT_DIR, 'data');
+// Persistent local directories for optional local preview fallback
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const PUBLIC_PREVIEWS_DIR = path.resolve(UPLOADS_DIR, 'public_previews');
-const RATINGS_FILE = path.join(DATA_DIR, 'ratings.json');
-
-// Signing secret for anonymous voter cookies (never hardcoded)
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 const AUTHORIZED_ADMIN_EMAILS = ['egmanoficial@gmail.com'];
 
@@ -33,38 +34,11 @@ const FIREBASE_JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
 );
 
-interface CaseRatingData {
-  sum: number;
-  count: number;
-  voters: Record<string, number>;
-}
-
 interface AuthenticatedRequest extends Request {
   adminUser?: AdminUser;
 }
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(PUBLIC_PREVIEWS_DIR, { recursive: true });
-
-function readJsonFile<T>(filePath: string, fallback: T): T {
-  try {
-    if (!fs.existsSync(filePath)) return fallback;
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJsonAtomic(filePath: string, data: unknown): void {
-  const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, filePath);
-}
-
-if (!fs.existsSync(RATINGS_FILE)) {
-  writeJsonAtomic(RATINGS_FILE, {});
-}
 
 function getCloudinaryConfig(): {
   cloudName: string;
@@ -166,24 +140,6 @@ async function deleteFromCloudinary(imageUrl: string): Promise<boolean> {
   return resp.ok;
 }
 
-function signValue(payload: string): string {
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifySignedValue(signed: string): string | null {
-  const dotIdx = signed.lastIndexOf('.');
-  if (dotIdx <= 0) return null;
-  const payload = signed.slice(0, dotIdx);
-  const sig = signed.slice(dotIdx + 1);
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
-  return payload;
-}
-
 // In-memory sliding window rate limiter
 const rateBuckets = new Map<string, number[]>();
 
@@ -274,61 +230,7 @@ async function requireAdmin(
   next();
 }
 
-function hashVoterKey(raw: string): string {
-  return crypto.createHmac('sha256', SESSION_SECRET).update(`voter:${raw}`).digest('hex');
-}
 
-function parseCookies(cookieHeader: string | undefined): Record<string, string> {
-  const result: Record<string, string> = {};
-  if (!cookieHeader) return result;
-  for (const part of cookieHeader.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx > 0) {
-      const k = part.slice(0, idx).trim();
-      const v = decodeURIComponent(part.slice(idx + 1).trim());
-      result[k] = v;
-    }
-  }
-  return result;
-}
-
-function setVoterCookie(res: Response, req: Request, voterId: string): void {
-  const signed = signValue(voterId);
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie('coldcase_vid', signed, {
-    httpOnly: true,
-    secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
-    maxAge: 365 * 24 * 60 * 60 * 1000,
-    path: '/'
-  });
-}
-
-function getOrCreateVoterKeys(req: Request, res: Response): {
-  cookieKey: string | null;
-  tokenKey: string | null;
-} {
-  const cookies = parseCookies(req.headers.cookie);
-  let cookieVoterId: string | null = null;
-
-  if (cookies.coldcase_vid) {
-    cookieVoterId = verifySignedValue(cookies.coldcase_vid);
-  }
-  if (!cookieVoterId) {
-    cookieVoterId = crypto.randomUUID();
-    setVoterCookie(res, req, cookieVoterId);
-  }
-
-  const rawHeaderToken =
-    typeof req.headers['x-voter-token'] === 'string' ? req.headers['x-voter-token'].trim() : '';
-  const validHeaderToken = /^[a-zA-Z0-9_-]{8,128}$/.test(rawHeaderToken) ? rawHeaderToken : null;
-
-  return {
-    cookieKey: cookieVoterId ? hashVoterKey(`c:${cookieVoterId}`) : null,
-    tokenKey: validHeaderToken ? hashVoterKey(`t:${validHeaderToken}`) : null
-  };
-}
 
 function getNormalizedRequestHost(req: Request): string {
   const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
@@ -413,26 +315,7 @@ function verifyImageMagicBytes(buf: Buffer, mimeType: string): { valid: boolean;
   return { valid: false, ext: '' };
 }
 
-async function isCasePublishedInFirestoreOrSeed(caseId: string): Promise<boolean> {
-  if (INITIAL_CASES.some((c) => c.id === caseId && c.status === 'PUBLICADO')) {
-    return true;
-  }
-  try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      FIREBASE_PROJECT_ID
-    )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/cases/${encodeURIComponent(
-      caseId
-    )}`;
-    const resp = await fetch(endpoint);
-    if (!resp.ok) return false;
-    const doc = (await resp.json()) as {
-      fields?: { status?: { stringValue?: string } };
-    };
-    return doc?.fields?.status?.stringValue === 'PUBLICADO';
-  } catch {
-    return false;
-  }
-}
+
 
 async function resolveCaseMetadataForAdmin(
   caseId: string,
@@ -479,40 +362,7 @@ async function resolveCaseMetadataForAdmin(
   return null;
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-function generateRandomCodeGroup(length: number): string {
-  let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
-  }
-  return out;
-}
-
-function generateCaseEvaluationCode(caseId: string, caseNumber: string): {
-  purchaseId: string;
-  evaluationCode: string;
-  codeHash: string;
-} {
-  const sanitizedTag = (caseNumber || caseId)
-    .toUpperCase()
-    .replace(/CASO/g, '')
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 6) || 'DOSSIE';
-
-  const evaluationCode = `CC-${sanitizedTag}-${generateRandomCodeGroup(4)}-${generateRandomCodeGroup(
-    4
-  )}-${generateRandomCodeGroup(4)}`;
-
-  const codeHash = crypto
-    .createHash('sha256')
-    .update(`${evaluationCode}:${caseId}`)
-    .digest('hex');
-
-  const purchaseId = `pur_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-
-  return { purchaseId, evaluationCode, codeHash };
-}
 
 async function startServer() {
   const app = express();
@@ -811,92 +661,53 @@ async function startServer() {
     res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
   });
 
-  // Public Ratings (no login required, 1 vote per visitor per case)
-  app.get('/api/ratings', (req: Request, res: Response) => {
-    const { cookieKey, tokenKey } = getOrCreateVoterKeys(req, res);
-    const ratingsMap = readJsonFile<Record<string, CaseRatingData>>(RATINGS_FILE, {});
-    const summaries: Record<
-      string,
-      { ratingAverage: number; ratingCount: number; userRating: number | null }
-    > = {};
-
-    for (const [caseId, stats] of Object.entries(ratingsMap)) {
-      if (!stats || stats.count === 0) continue;
-      let userRating: number | null = null;
-      if (cookieKey && typeof stats.voters[cookieKey] === 'number') {
-        userRating = stats.voters[cookieKey];
-      } else if (tokenKey && typeof stats.voters[tokenKey] === 'number') {
-        userRating = stats.voters[tokenKey];
-      }
-      summaries[caseId] = {
-        ratingAverage: Math.round((stats.sum / stats.count) * 10) / 10,
-        ratingCount: stats.count,
-        userRating
-      };
-    }
-
-    res.json({ ratings: summaries });
-  });
-
-  app.post('/api/cases/:id/rate', async (req: Request, res: Response) => {
+  // Rate-limited SHA-256 hash preparation for purchase-verified ratings
+  // Validation, single-use check, case binding, and atomic summary updates are enforced in Firestore Rules
+  app.post('/api/cases/:id/rate-prepare', (req: Request, res: Response) => {
     const ip = getClientIp(req);
-    if (!checkRateLimit(`rate:${ip}`, 20, 15 * 60 * 1000)) {
-      res.status(429).json({ error: 'Demasiados votos seguidos. Aguarde alguns minutos.' });
-      return;
-    }
+    const id = String(req.params.id || '').trim();
 
-    const id = String(req.params.id || '');
-    if (!isValidCaseId(id)) {
-      res.status(400).json({ error: 'Identificador de caso inválido.' });
-      return;
-    }
-
-    const stars = Number(req.body?.stars);
-    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
-      res.status(400).json({ error: 'A classificação deve ser um número inteiro de 1 a 5 estrelas.' });
-      return;
-    }
-
-    const isPublished = await isCasePublishedInFirestoreOrSeed(id);
-    if (!isPublished) {
-      res.status(404).json({ error: 'Caso não disponível para avaliação.' });
-      return;
-    }
-
-    const { cookieKey, tokenKey } = getOrCreateVoterKeys(req, res);
-    const ratingsMap = readJsonFile<Record<string, CaseRatingData>>(RATINGS_FILE, {});
-    const current: CaseRatingData = ratingsMap[id] || { sum: 0, count: 0, voters: {} };
-
-    const existingFromCookie = cookieKey ? current.voters[cookieKey] : undefined;
-    const existingFromToken = tokenKey ? current.voters[tokenKey] : undefined;
-    const existingVote = existingFromCookie ?? existingFromToken;
-
-    if (typeof existingVote === 'number') {
-      const avg = current.count > 0 ? Math.round((current.sum / current.count) * 10) / 10 : 0;
-      res.status(409).json({
-        error: 'Você já classificou este caso. Apenas 1 voto por pessoa é permitido.',
-        alreadyRated: true,
-        ratingAverage: avg,
-        ratingCount: current.count,
-        userRating: existingVote
+    if (!checkRateLimit(`rate-ip:${ip}`, 25, 15 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Demasiados pedidos de avaliação seguidos. Aguarde alguns minutos.'
       });
       return;
     }
 
-    current.sum += stars;
-    current.count += 1;
-    if (cookieKey) current.voters[cookieKey] = stars;
-    if (tokenKey) current.voters[tokenKey] = stars;
+    if (!checkRateLimit(`rate-case:${ip}:${id}`, 12, 15 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Demasiadas tentativas para este caso. Aguarde alguns minutos antes de tentar novamente.'
+      });
+      return;
+    }
 
-    ratingsMap[id] = current;
-    writeJsonAtomic(RATINGS_FILE, ratingsMap);
+    try {
+      const prepared = preparePurchaseVerifiedRatingHash({
+        caseId: id,
+        evaluationCode: typeof req.body?.evaluationCode === 'string' ? req.body.evaluationCode : '',
+        stars: Number(req.body?.stars)
+      });
 
-    const ratingAverage = Math.round((current.sum / current.count) * 10) / 10;
-    res.json({
-      ratingAverage,
-      ratingCount: current.count,
-      userRating: stars
-    });
+      res.json({
+        ok: true,
+        caseId: prepared.caseId,
+        codeHash: prepared.codeHash,
+        stars: prepared.stars
+      });
+    } catch (err) {
+      if (err instanceof RatingServiceError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          errorCode: err.errorCode
+        });
+        return;
+      }
+
+      console.error('Erro inesperado ao preparar hash de avaliação:', err);
+      res.status(500).json({
+        error: 'Erro interno ao validar o formato do código de avaliação.'
+      });
+    }
   });
 
   if (!IS_PROD) {

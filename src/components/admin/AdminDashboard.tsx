@@ -1,8 +1,16 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ColdCaseItem, PublicationStatus, AdminUser, PurchaseRecord } from '../../types/case';
+import {
+  ColdCaseItem,
+  PublicationStatus,
+  AdminUser,
+  PurchaseRecord,
+  AdminRatingRecord
+} from '../../types/case';
 import { caseStorage } from '../../services/caseStorage';
 import { purchaseStorage } from '../../services/purchaseStorage';
+import { ratingStorage } from '../../services/ratingStorage';
 import { AdminPurchasesSection } from './AdminPurchasesSection';
+import { AdminRatingsSection } from './AdminRatingsSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import {
@@ -44,7 +52,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onCasesUpdated,
   onNotify
 }) => {
-  const [activeTab, setActiveTab] = useState<'cases' | 'purchases'>('cases');
+  const [activeTab, setActiveTab] = useState<'cases' | 'purchases' | 'ratings'>('cases');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -52,15 +60,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [purchasePermissionError, setPurchasePermissionError] = useState<string | null>(() =>
     purchaseStorage.getPermissionError()
   );
+  const [ratings, setRatings] = useState<AdminRatingRecord[]>(() => ratingStorage.getRatings());
+  const [usedCodeHashes, setUsedCodeHashes] = useState<Set<string>>(() =>
+    ratingStorage.getUsedCodeHashes()
+  );
+  const [ratingPermissionError, setRatingPermissionError] = useState<string | null>(() =>
+    ratingStorage.getPermissionError()
+  );
 
   useEffect(() => {
     setPurchases(purchaseStorage.getPurchases());
     setPurchasePermissionError(purchaseStorage.getPermissionError());
-    const unsub = purchaseStorage.subscribe(() => {
+    const unsubPurchases = purchaseStorage.subscribe(() => {
       setPurchases(purchaseStorage.getPurchases());
       setPurchasePermissionError(purchaseStorage.getPermissionError());
     });
-    return () => unsub();
+
+    setRatings(ratingStorage.getRatings());
+    setUsedCodeHashes(ratingStorage.getUsedCodeHashes());
+    setRatingPermissionError(ratingStorage.getPermissionError());
+    const unsubRatings = ratingStorage.subscribe(() => {
+      setRatings(ratingStorage.getRatings());
+      setUsedCodeHashes(ratingStorage.getUsedCodeHashes());
+      setRatingPermissionError(ratingStorage.getPermissionError());
+    });
+
+    return () => {
+      unsubPurchases();
+      unsubRatings();
+    };
   }, []);
 
   const metrics = useMemo(() => {
@@ -230,14 +258,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <Receipt className="w-4 h-4 text-emerald-400" />
           <span>Registo de Compras & Códigos ({purchases.length})</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('ratings')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
+            activeTab === 'ratings'
+              ? 'bg-red-950/60 text-[#F2EFE9] border-red-700 font-bold'
+              : 'bg-[#111114] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
+          }`}
+        >
+          <Star className="w-4 h-4 text-amber-400" />
+          <span>Avaliações ({ratings.length})</span>
+        </button>
       </div>
 
       {activeTab === 'purchases' ? (
         <AdminPurchasesSection
           cases={cases}
           purchases={purchases}
+          usedCodeHashes={usedCodeHashes}
           permissionError={purchasePermissionError}
           onNotify={(msg) => onNotify?.(msg)}
+        />
+      ) : activeTab === 'ratings' ? (
+        <AdminRatingsSection
+          cases={cases}
+          ratings={ratings}
+          permissionError={ratingPermissionError}
         />
       ) : (
         <>

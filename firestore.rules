@@ -177,6 +177,38 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidRating(data, ratingId) {
+      return data.keys().hasAll([
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'rating', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'rating', 'createdAt'
+        ])
+        && data.id == ratingId
+        && isValidSha256(data.id)
+        && isValidId(data.caseId)
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCaseRatingSummary(data, caseId) {
+      return data.keys().hasAll([
+          'caseId', 'ratingSum', 'ratingCount', 'ratingAverage', 'lastRatingId', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'ratingSum', 'ratingCount', 'ratingAverage', 'lastRatingId', 'updatedAt'
+        ])
+        && data.caseId == caseId
+        && isValidId(data.caseId)
+        && data.ratingSum is int && data.ratingSum >= 1
+        && data.ratingCount is int && data.ratingCount >= 1
+        && data.ratingAverage is number && data.ratingAverage >= 1 && data.ratingAverage <= 5
+        && isValidSha256(data.lastRatingId)
+        && data.updatedAt is timestamp;
+    }
+
     // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
     match /cases/{caseId} {
       allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
@@ -253,6 +285,57 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.caseId == incoming().caseId
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.codeHash == codeHash
         && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Public Aggregated Case Rating Summaries (non-PII totals & averages updated atomically with /ratings/{lastRatingId})
+    match /caseRatingSummaries/{caseId} {
+      allow get: if isValidId(caseId) && (resource == null || resource.data.ratingCount >= 0);
+      allow list: if resource.data.ratingCount >= 0;
+      allow create: if isValidId(caseId)
+        && isValidCaseRatingSummary(incoming(), caseId)
+        && !exists(/databases/$(database)/documents/caseRatingSummaries/$(caseId))
+        && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+        && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+        && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+        && incoming().ratingCount == 1
+        && incoming().ratingSum == getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
+        && incoming().ratingAverage == incoming().ratingSum
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(caseId)
+        && isValidCaseRatingSummary(incoming(), caseId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ratingSum', 'ratingCount', 'ratingAverage', 'lastRatingId', 'updatedAt'
+        ])
+        && incoming().lastRatingId != existing().lastRatingId
+        && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+        && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+        && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+        && incoming().ratingCount == existing().ratingCount + 1
+        && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
+        && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
+        && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Immutable Purchase-Verified Ratings keyed strictly by SHA-256 codeHash (admin read-only; atomic server-rule-validated create)
+    match /ratings/{ratingId} {
+      allow get: if isAdmin() && isValidSha256(ratingId);
+      allow list: if isAdmin();
+      allow create: if isValidSha256(ratingId)
+        && isValidRating(incoming(), ratingId)
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/ratings/$(ratingId))
+        && exists(/databases/$(database)/documents/purchaseCodes/$(ratingId))
+        && get(/databases/$(database)/documents/purchaseCodes/$(ratingId)).data.caseId == incoming().caseId
+        && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO'
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle
+        && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId))
+        && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.lastRatingId == ratingId
+        && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.updatedAt == request.time;
       allow update, delete: if false;
     }
   }

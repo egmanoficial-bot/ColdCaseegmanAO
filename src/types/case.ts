@@ -83,10 +83,9 @@ export interface ColdCaseItem {
   // Confidential private vault (only admin can view / load privately)
   vault?: ConfidentialVault;
 
-  // Public community rating (1-5 stars, 1 vote per visitor)
+  // Public community rating summary (purchase-verified 1-5 stars)
   ratingAverage?: number;
   ratingCount?: number;
-  userRating?: number | null;
 
   createdAt: string;
   updatedAt: string;
@@ -125,6 +124,15 @@ export interface CreatePurchaseInput {
   caseTitle: string;
   customerName?: string;
   amountPaidKz: number;
+}
+
+export interface AdminRatingRecord {
+  id: string;
+  caseId: string;
+  caseNumber: string;
+  caseTitle: string;
+  rating: number;
+  createdAt: string;
 }
 
 export interface Suspect {

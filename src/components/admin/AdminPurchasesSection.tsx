@@ -20,6 +20,7 @@ import {
 interface AdminPurchasesSectionProps {
   cases: ColdCaseItem[];
   purchases: PurchaseRecord[];
+  usedCodeHashes?: Set<string>;
   permissionError: string | null;
   onNotify: (message: string) => void;
 }
@@ -27,6 +28,7 @@ interface AdminPurchasesSectionProps {
 export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
   cases,
   purchases,
+  usedCodeHashes,
   permissionError,
   onNotify
 }) => {
@@ -136,13 +138,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
 
   const metrics = useMemo(() => {
     const totalRevenue = purchases.reduce((acc, p) => acc + (p.amountPaidKz || 0), 0);
-    const activeCodes = purchases.filter((p) => !p.codeUsed).length;
+    const activeCodes = purchases.filter(
+      (p) => !p.codeUsed && !usedCodeHashes?.has(p.codeHash)
+    ).length;
     return {
       totalCount: purchases.length,
       totalRevenue,
       activeCodes
     };
-  }, [purchases]);
+  }, [purchases, usedCodeHashes]);
 
   const filteredPurchases = useMemo(() => {
     return purchases.filter((p) => {
@@ -559,12 +563,14 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
 
                       <span
                         className={`px-2 py-0.5 border text-[10px] uppercase ${
-                          purchase.codeUsed
+                          purchase.codeUsed || usedCodeHashes?.has(purchase.codeHash)
                             ? 'border-stone-700 bg-stone-900 text-stone-400'
                             : 'border-emerald-800/70 bg-emerald-950/30 text-emerald-300'
                         }`}
                       >
-                        {purchase.codeUsed ? 'Código utilizado' : 'Código activo'}
+                        {purchase.codeUsed || usedCodeHashes?.has(purchase.codeHash)
+                          ? 'Código utilizado'
+                          : 'Código activo'}
                       </span>
                     </div>
                   </div>

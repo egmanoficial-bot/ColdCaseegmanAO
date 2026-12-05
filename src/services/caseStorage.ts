@@ -6,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -25,13 +26,10 @@ import {
 
 export { INITIAL_CASES };
 
-const VOTER_STORAGE_KEY = 'coldcase_voter_id';
-
 interface RatingSummaryMap {
   [caseId: string]: {
     ratingAverage: number;
     ratingCount: number;
-    userRating: number | null;
   };
 }
 
@@ -44,23 +42,6 @@ export interface UploadResult {
   imageUrl: string;
   provider: 'cloudinary' | 'temporary_local';
   permanent: boolean;
-}
-
-function getOrCreateVoterToken(): string {
-  try {
-    const existing = window.localStorage.getItem(VOTER_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) {
-      return existing;
-    }
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `v_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
-    window.localStorage.setItem(VOTER_STORAGE_KEY, generated);
-    return generated;
-  } catch {
-    return `v_${Date.now()}`;
-  }
 }
 
 function toIsoString(val: unknown, fallback = new Date().toISOString()): string {
@@ -107,11 +88,12 @@ class CaseStorageService {
   private currentAuthUser: AdminUser | null = null;
   private unsubPublicSnapshot: (() => void) | null = null;
   private unsubAdminSnapshot: (() => void) | null = null;
+  private unsubRatingSummarySnapshot: (() => void) | null = null;
   private seedingPromise: Promise<void> | null = null;
 
   constructor() {
     this.startPublicListener();
-    void this.refreshRatings();
+    this.startRatingSummariesListener();
 
     authService.subscribe((user) => {
       const hadAdmin = !!this.currentAuthUser;
@@ -216,7 +198,6 @@ class CaseStorageService {
       },
       ratingAverage: rawRating?.ratingAverage ?? 0,
       ratingCount: rawRating?.ratingCount ?? 0,
-      userRating: rawRating?.userRating ?? null,
       createdAt: toIsoString(data.createdAt),
       updatedAt: toIsoString(data.updatedAt)
     };
@@ -231,30 +212,60 @@ class CaseStorageService {
       return {
         ...c,
         ratingAverage: r.ratingAverage,
-        ratingCount: r.ratingCount,
-        userRating: r.userRating
+        ratingCount: r.ratingCount
       };
     });
   }
 
-  public async refreshRatings(): Promise<void> {
-    try {
-      const res = await fetch('/api/ratings', {
-        headers: {
-          'x-voter-token': getOrCreateVoterToken()
-        },
-        credentials: 'include'
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && typeof data.ratings === 'object') {
-        this.ratingsMap = data.ratings as RatingSummaryMap;
+  private startRatingSummariesListener(): void {
+    if (this.unsubRatingSummarySnapshot) {
+      this.unsubRatingSummarySnapshot();
+    }
+    const q = query(collection(db, 'caseRatingSummaries'), where('ratingCount', '>=', 0));
+    this.unsubRatingSummarySnapshot = onSnapshot(
+      q,
+      (snapshot) => {
+        const nextMap: RatingSummaryMap = { ...this.ratingsMap };
+        for (const docSnap of snapshot.docs) {
+          const data = docSnap.data() as Record<string, unknown>;
+          const ratingCount = typeof data.ratingCount === 'number' ? data.ratingCount : 0;
+          const ratingAverage = typeof data.ratingAverage === 'number' ? data.ratingAverage : 0;
+          nextMap[docSnap.id] = {
+            ratingAverage: Math.round(ratingAverage * 10) / 10,
+            ratingCount
+          };
+        }
+        this.ratingsMap = nextMap;
         this.publicCases = this.applyRatingsToCaseList(this.publicCases);
         this.adminCases = this.applyRatingsToCaseList(this.adminCases);
         this.notifySubscribers();
+      },
+      () => {
+        // Silent non-blocking fallback before rules are published
       }
+    );
+  }
+
+  public async refreshRatings(): Promise<void> {
+    try {
+      const q = query(collection(db, 'caseRatingSummaries'), where('ratingCount', '>=', 0));
+      const snap = await getDocs(q);
+      const nextMap: RatingSummaryMap = { ...this.ratingsMap };
+      for (const docSnap of snap.docs) {
+        const data = docSnap.data() as Record<string, unknown>;
+        const ratingCount = typeof data.ratingCount === 'number' ? data.ratingCount : 0;
+        const ratingAverage = typeof data.ratingAverage === 'number' ? data.ratingAverage : 0;
+        nextMap[docSnap.id] = {
+          ratingAverage: Math.round(ratingAverage * 10) / 10,
+          ratingCount
+        };
+      }
+      this.ratingsMap = nextMap;
+      this.publicCases = this.applyRatingsToCaseList(this.publicCases);
+      this.adminCases = this.applyRatingsToCaseList(this.adminCases);
+      this.notifySubscribers();
     } catch {
-      // Non-blocking: ratings default to 0 if temporarily unreachable
+      // Non-blocking: ratings default to 0 until rules are published
     }
   }
 
@@ -421,58 +432,153 @@ class CaseStorageService {
 
   public async rateCase(
     caseId: string,
-    stars: number
+    stars: number,
+    evaluationCode: string
   ): Promise<{
     success: boolean;
+    rating?: number;
     ratingAverage?: number;
     ratingCount?: number;
-    userRating?: number;
     error?: string;
-    alreadyRated?: boolean;
+    alreadyUsed?: boolean;
   }> {
     try {
-      const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/rate`, {
+      const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/rate-prepare`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          'x-voter-token': getOrCreateVoterToken()
+          'X-Requested-With': 'XMLHttpRequest'
         },
-        credentials: 'include',
-        body: JSON.stringify({ stars })
+        body: JSON.stringify({
+          stars,
+          evaluationCode: evaluationCode.trim().toUpperCase()
+        })
       });
-      const data = await res.json();
+      const prepared = await res.json();
 
-      if (res.status === 409 && data.alreadyRated) {
-        this.updateCaseRatingInMemory(caseId, data.ratingAverage, data.ratingCount, data.userRating);
+      if (!res.ok || typeof prepared?.codeHash !== 'string') {
         return {
           success: false,
-          alreadyRated: true,
-          ratingAverage: data.ratingAverage,
-          ratingCount: data.ratingCount,
-          userRating: data.userRating,
-          error: data.error
+          error: prepared?.error || 'Não foi possível validar o formato do código de avaliação.'
         };
       }
 
-      if (!res.ok) {
-        return {
-          success: false,
-          error: data.error || 'Não foi possível registar a sua classificação.'
-        };
-      }
+      const codeHash = prepared.codeHash as string;
+      const validatedStars = Number(prepared.stars || stars);
 
-      this.updateCaseRatingInMemory(caseId, data.ratingAverage, data.ratingCount, data.userRating);
+      const txResult = await runTransaction(db, async (tx) => {
+        const caseRef = doc(db, 'cases', caseId);
+        const summaryRef = doc(db, 'caseRatingSummaries', caseId);
+        const ratingRef = doc(db, 'ratings', codeHash);
+
+        const [caseSnap, summarySnap] = await Promise.all([
+          tx.get(caseRef),
+          tx.get(summaryRef)
+        ]);
+
+        if (!caseSnap.exists() || caseSnap.data()?.status !== 'PUBLICADO') {
+          throw new Error('CASE_UNAVAILABLE');
+        }
+
+        const caseData = caseSnap.data() as Record<string, unknown>;
+        const caseNumber = String(caseData.caseNumber || '').slice(0, 40);
+        const caseTitle = String(caseData.title || '').slice(0, 180);
+
+        const summaryData = summarySnap.exists()
+          ? (summarySnap.data() as Record<string, unknown>)
+          : {};
+        const prevSum =
+          typeof summaryData.ratingSum === 'number' && Number.isFinite(summaryData.ratingSum)
+            ? summaryData.ratingSum
+            : 0;
+        const prevCount =
+          typeof summaryData.ratingCount === 'number' && Number.isInteger(summaryData.ratingCount)
+            ? summaryData.ratingCount
+            : 0;
+
+        const newSum = prevSum + validatedStars;
+        const newCount = prevCount + 1;
+        const newAverage =
+          newCount === 1 ? newSum : Math.round((newSum / newCount) * 10) / 10;
+
+        tx.set(ratingRef, {
+          id: codeHash,
+          caseId,
+          caseNumber,
+          caseTitle,
+          rating: validatedStars,
+          createdAt: serverTimestamp()
+        });
+
+        if (!summarySnap.exists()) {
+          tx.set(summaryRef, {
+            caseId,
+            ratingSum: newSum,
+            ratingCount: newCount,
+            ratingAverage: newAverage,
+            lastRatingId: codeHash,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          tx.update(summaryRef, {
+            ratingSum: newSum,
+            ratingCount: newCount,
+            ratingAverage: newAverage,
+            lastRatingId: codeHash,
+            updatedAt: serverTimestamp()
+          });
+        }
+
+        return {
+          rating: validatedStars,
+          ratingAverage: newAverage,
+          ratingCount: newCount
+        };
+      });
+
+      this.updateCaseRatingInMemory(caseId, txResult.ratingAverage, txResult.ratingCount);
       return {
         success: true,
-        ratingAverage: data.ratingAverage,
-        ratingCount: data.ratingCount,
-        userRating: data.userRating
+        rating: txResult.rating,
+        ratingAverage: txResult.ratingAverage,
+        ratingCount: txResult.ratingCount
       };
-    } catch {
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : String(err);
+
+      if (msg === 'CASE_UNAVAILABLE') {
+        return {
+          success: false,
+          error: 'Este caso ainda não está publicado no Firestore para avaliação.'
+        };
+      }
+
+      if (code === 'already-exists') {
+        return {
+          success: false,
+          alreadyUsed: true,
+          error:
+            'Este código de avaliação já foi utilizado. Apenas 1 avaliação é permitida por compra.'
+        };
+      }
+
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission') ||
+        msg.toLowerCase().includes('insufficient permissions')
+      ) {
+        return {
+          success: false,
+          error:
+            'Código inválido, já utilizado anteriormente ou não pertencente a este caso.'
+        };
+      }
+
+      console.error('Erro ao submeter avaliação:', err);
       return {
         success: false,
-        error: 'Erro de ligação ao enviar a sua classificação.'
+        error: 'Erro de ligação ao enviar a sua avaliação. Tente novamente.'
       };
     }
   }
@@ -480,13 +586,11 @@ class CaseStorageService {
   private updateCaseRatingInMemory(
     caseId: string,
     ratingAverage?: number,
-    ratingCount?: number,
-    userRating?: number
+    ratingCount?: number
   ) {
     this.ratingsMap[caseId] = {
       ratingAverage: ratingAverage ?? this.ratingsMap[caseId]?.ratingAverage ?? 0,
-      ratingCount: ratingCount ?? this.ratingsMap[caseId]?.ratingCount ?? 0,
-      userRating: userRating ?? this.ratingsMap[caseId]?.userRating ?? null
+      ratingCount: ratingCount ?? this.ratingsMap[caseId]?.ratingCount ?? 0
     };
     this.publicCases = this.applyRatingsToCaseList(this.publicCases);
     this.adminCases = this.applyRatingsToCaseList(this.adminCases);
