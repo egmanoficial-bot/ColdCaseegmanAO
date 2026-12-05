@@ -189,6 +189,33 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["caseId", "ratingSum", "ratingCount", "ratingAverage", "lastRatingId", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Public case discussion comment created by an authenticated Google user (zero email/PII stored); deletable by author or admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "content": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "caseId",
+        "caseNumber",
+        "caseTitle",
+        "authorUid",
+        "authorName",
+        "authorPhotoUrl",
+        "content",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -219,6 +246,10 @@
     "/caseRatingSummaries/{caseId}": {
       "schema": { "$ref": "#/entities/CaseRatingSummary" },
       "description": "Public aggregated star rating averages and counts per case; updated strictly atomically alongside a valid /ratings/{codeHash} creation"
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Public case comments created by authenticated Google users and deletable by the author or verified admins"
     }
   }
 }

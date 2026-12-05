@@ -22,6 +22,7 @@ import {
   Home
 } from 'lucide-react';
 import { RatingBadge, CaseRatingBox } from './StarRating';
+import { CaseCommentsSection } from './CaseCommentsSection';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
@@ -726,6 +727,9 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
         ratingAverage={caseItem.ratingAverage}
         ratingCount={caseItem.ratingCount}
       />
+
+      {/* Comentários Públicos (Login Google obrigatório) */}
+      <CaseCommentsSection caseItem={caseItem} />
 
       {/* Outros Casos para Investigar */}
       {relatedCases.length > 0 && onSelectCase && (

@@ -209,6 +209,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidComment(data, commentId) {
+      return data.keys().hasAll([
+          'id', 'caseId', 'caseNumber', 'caseTitle',
+          'authorUid', 'authorName', 'authorPhotoUrl',
+          'content', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'caseNumber', 'caseTitle',
+          'authorUid', 'authorName', 'authorPhotoUrl',
+          'content', 'createdAt'
+        ])
+        && data.id == commentId
+        && isValidId(data.id)
+        && isValidId(data.caseId)
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500
+        && (data.authorPhotoUrl == '' || data.authorPhotoUrl.matches('^https://.*'))
+        && data.content is string && data.content.size() >= 2 && data.content.size() <= 1000
+        && !data.content.matches('^\\s*$')
+        && data.createdAt is timestamp;
+    }
+
     // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
     match /cases/{caseId} {
       allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
@@ -337,6 +362,26 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.lastRatingId == ratingId
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.updatedAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Public Case Comments (created by verified Google users; deletable by author or admin; zero email/PII stored)
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && resource.data.caseId is string;
+      allow list: if resource.data.caseId is string;
+      allow create: if isVerifiedEmail()
+        && isValidId(commentId)
+        && isValidComment(incoming(), commentId)
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/comments/$(commentId))
+        && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO'
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle;
+      allow update: if false;
+      allow delete: if isValidId(commentId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && existing().authorUid == request.auth.uid)
+      );
     }
   }
 }

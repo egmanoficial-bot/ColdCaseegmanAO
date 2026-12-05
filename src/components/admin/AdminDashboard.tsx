@@ -4,13 +4,16 @@ import {
   PublicationStatus,
   AdminUser,
   PurchaseRecord,
-  AdminRatingRecord
+  AdminRatingRecord,
+  CaseCommentRecord
 } from '../../types/case';
 import { caseStorage } from '../../services/caseStorage';
 import { purchaseStorage } from '../../services/purchaseStorage';
 import { ratingStorage } from '../../services/ratingStorage';
+import { commentStorage } from '../../services/commentStorage';
 import { AdminPurchasesSection } from './AdminPurchasesSection';
 import { AdminRatingsSection } from './AdminRatingsSection';
+import { AdminCommentsSection } from './AdminCommentsSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import {
@@ -26,7 +29,8 @@ import {
   Lock,
   MapPin,
   Receipt,
-  FolderOpen
+  FolderOpen,
+  MessageSquareText
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -52,7 +56,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onCasesUpdated,
   onNotify
 }) => {
-  const [activeTab, setActiveTab] = useState<'cases' | 'purchases' | 'ratings'>('cases');
+  const [activeTab, setActiveTab] = useState<'cases' | 'purchases' | 'ratings' | 'comments'>('cases');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -66,6 +70,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [ratingPermissionError, setRatingPermissionError] = useState<string | null>(() =>
     ratingStorage.getPermissionError()
+  );
+  const [comments, setComments] = useState<CaseCommentRecord[]>(() =>
+    commentStorage.getAdminComments()
+  );
+  const [commentPermissionError, setCommentPermissionError] = useState<string | null>(() =>
+    commentStorage.getPermissionError()
   );
 
   useEffect(() => {
@@ -85,9 +95,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setRatingPermissionError(ratingStorage.getPermissionError());
     });
 
+    setComments(commentStorage.getAdminComments());
+    setCommentPermissionError(commentStorage.getPermissionError());
+    const unsubComments = commentStorage.subscribeAdmin(() => {
+      setComments(commentStorage.getAdminComments());
+      setCommentPermissionError(commentStorage.getPermissionError());
+    });
+
     return () => {
       unsubPurchases();
       unsubRatings();
+      unsubComments();
     };
   }, []);
 
@@ -271,6 +289,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <Star className="w-4 h-4 text-amber-400" />
           <span>Avaliações ({ratings.length})</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('comments')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
+            activeTab === 'comments'
+              ? 'bg-red-950/60 text-[#F2EFE9] border-red-700 font-bold'
+              : 'bg-[#111114] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
+          }`}
+        >
+          <MessageSquareText className="w-4 h-4 text-red-400" />
+          <span>Comentários ({comments.length})</span>
+        </button>
       </div>
 
       {activeTab === 'purchases' ? (
@@ -286,6 +317,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           cases={cases}
           ratings={ratings}
           permissionError={ratingPermissionError}
+        />
+      ) : activeTab === 'comments' ? (
+        <AdminCommentsSection
+          cases={cases}
+          comments={comments}
+          permissionError={commentPermissionError}
+          onNotify={(msg) => onNotify?.(msg)}
         />
       ) : (
         <>

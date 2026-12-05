@@ -135,6 +135,24 @@ export interface AdminRatingRecord {
   createdAt: string;
 }
 
+export interface VisitorGoogleUser {
+  uid: string;
+  name: string;
+  photoUrl: string;
+}
+
+export interface CaseCommentRecord {
+  id: string;
+  caseId: string;
+  caseNumber: string;
+  caseTitle: string;
+  authorUid: string;
+  authorName: string;
+  authorPhotoUrl: string;
+  content: string;
+  createdAt: string;
+}
+
 export interface Suspect {
   id: string;
   name: string;

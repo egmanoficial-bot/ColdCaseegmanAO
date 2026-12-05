@@ -9,6 +9,7 @@
 6. All client-writable collections enforce strict `hasAll` + `hasOnly` key allowlists, `isValidId()` regex guards, field length bounds, server-enforced `request.time` timestamps, and immutable `createdAt` / `id` fields.
 7. Purchase records (`/purchases/{purchaseId}`) and evaluation code uniqueness entries (`/purchaseCodes/{codeHash}`) are strictly readable, listable, and writable only by verified admins (`isAdmin()`). Clients/visitors have zero read or write access, and plaintext evaluation codes are NEVER stored in Firestore fields or document IDs (only 64-char SHA-256 `codeHash` values).
 8. Every purchase must reference an existing `/cases/{caseId}`, enforce atomic batch creation with `/purchaseCodes/{codeHash}` (`existsAfter` + `getAfter`), bind `codeHash` exclusively to `caseId` and `purchaseId`, and forbid deletion or tampering with financial/hash fields.
+9. Public case comments (`/comments/{commentId}`) can be read publicly, created ONLY by verified Google-signed-in users (`isVerifiedEmail()`) referencing an existing `PUBLICADO` `/cases/{caseId}` with `authorUid == request.auth.uid`, zero email/PII fields, length 2–1000 chars, immutable (`update: if false`), and deletable ONLY by `isAdmin()` or the comment author (`existing().authorUid == request.auth.uid`).
 
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated user attempts `get` on a `RASCUNHO` case.
@@ -23,3 +24,4 @@
 10. Unauthenticated user or non-admin attempts `get`, `list` on `/purchases/{purchaseId}`, `/purchaseCodes/{codeHash}`, or `/ratings/{ratingId}`.
 11. Unauthenticated visitor or admin attempts to forge a `/ratings/{codeHash}` with a non-existent or already-used `codeHash`, bind a valid `codeHash` to a different `caseId`, tamper with `ratingSum`/`ratingCount`/`ratingAverage` on `/caseRatingSummaries/{caseId}` without an atomic `/ratings/{lastRatingId}` creation, or `update`/`delete` an existing rating/summary.
 12. Admin attempts to create `/purchaseCodes/{plaintextCode}` with a non-SHA256 ID, reuse an existing `codeHash`, or mutate `caseId`/`codeHash`/`amountPaidKz` after creation.
+13. Unauthenticated user attempts `create` on `/comments/{commentId}`, or signed-in non-admin attempts to spoof `authorUid`, attach `authorEmail` / >1000 chars, comment on a `RASCUNHO` case, `update` a comment, or `delete` another user's comment.
