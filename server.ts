@@ -40,14 +40,46 @@ interface AuthenticatedRequest extends Request {
 
 fs.mkdirSync(PUBLIC_PREVIEWS_DIR, { recursive: true });
 
+function cleanEnvValue(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 function getCloudinaryConfig(): {
   cloudName: string;
   apiKey: string;
   apiSecret: string;
 } | null {
-  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
-  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
-  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+  const cloudinaryUrl = cleanEnvValue(process.env.CLOUDINARY_URL);
+  if (cloudinaryUrl.startsWith('cloudinary://')) {
+    try {
+      const parsed = new URL(cloudinaryUrl);
+      const cloudName = decodeURIComponent(parsed.hostname || '').trim();
+      const apiKey = decodeURIComponent(parsed.username || '').trim();
+      const apiSecret = decodeURIComponent(parsed.password || '').trim();
+      if (cloudName && apiKey && apiSecret) {
+        return { cloudName, apiKey, apiSecret };
+      }
+    } catch {
+      // fall through to individual env vars
+    }
+  }
+
+  let cloudName = cleanEnvValue(process.env.CLOUDINARY_CLOUD_NAME);
+  if (cloudName.toLowerCase().startsWith('cloudinary_cloud_name=')) {
+    cloudName = cleanEnvValue(cloudName.slice('cloudinary_cloud_name='.length));
+  }
+  let apiKey = cleanEnvValue(process.env.CLOUDINARY_API_KEY);
+  if (apiKey.toLowerCase().startsWith('cloudinary_api_key=')) {
+    apiKey = cleanEnvValue(apiKey.slice('cloudinary_api_key='.length));
+  }
+  let apiSecret = cleanEnvValue(process.env.CLOUDINARY_API_SECRET);
+  if (apiSecret.toLowerCase().startsWith('cloudinary_api_secret=')) {
+    apiSecret = cleanEnvValue(apiSecret.slice('cloudinary_api_secret='.length));
+  }
+
   if (!cloudName || !apiKey || !apiSecret) {
     return null;
   }
@@ -60,6 +92,34 @@ function signCloudinaryParams(params: Record<string, string | number>, apiSecret
     .map((key) => `${key}=${params[key]}`)
     .join('&');
   return crypto.createHash('sha1').update(`${sorted}${apiSecret}`).digest('hex');
+}
+
+function formatSafeCloudinaryError(status: number, rawMessage?: string): string {
+  const msg = (rawMessage || '').trim();
+  const lower = msg.toLowerCase();
+
+  if (lower.includes('invalid signature')) {
+    return 'Assinatura Cloudinary inválida: verifique se CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET no Render são da mesma conta (sem espaços ou aspas).';
+  }
+  if (lower.includes('unknown api key') || lower.includes('api_key')) {
+    return 'CLOUDINARY_API_KEY inválida ou não reconhecida no Render.';
+  }
+  if (status === 404 || lower.includes('cloud_name') || lower.includes('disabled')) {
+    return 'CLOUDINARY_CLOUD_NAME inválido ou inexistente no Render (use o Cloud Name em minúsculas do painel Programmable Media).';
+  }
+  if (lower.includes('stale request') || lower.includes('timestamp')) {
+    return 'Relógio/timestamp rejeitado pelo Cloudinary. Tente novamente dentro de instantes.';
+  }
+  if (lower.includes('invalid image') || lower.includes('unsupported')) {
+    return 'O Cloudinary rejeitou o ficheiro como imagem inválida. Experimente converter para JPG ou PNG.';
+  }
+  if (lower.includes('file size too large')) {
+    return 'A imagem excede o limite permitido pela sua conta Cloudinary.';
+  }
+  if (msg) {
+    return `Erro no Cloudinary (HTTP ${status}): ${msg.slice(0, 140)}. Também pode colar um link directo https://... abaixo.`;
+  }
+  return `Falha ao guardar imagem na nuvem (HTTP ${status}). Verifique as chaves do Cloudinary no Render ou cole um link directo https://... abaixo.`;
 }
 
 async function uploadToCloudinary(
@@ -79,19 +139,36 @@ async function uploadToCloudinary(
   const publicId = `${prefix}_${Date.now()}_${baseName}`;
   const signature = signCloudinaryParams({ folder, public_id: publicId, timestamp }, cfg.apiSecret);
 
-  const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), `${publicId}.bin`);
-  form.append('api_key', cfg.apiKey);
-  form.append('timestamp', String(timestamp));
-  form.append('folder', folder);
-  form.append('public_id', publicId);
-  form.append('signature', signature);
+  const dataUri = `data:${mimeType};base64,${buffer.toString('base64')}`;
+  const body = new URLSearchParams();
+  body.set('file', dataUri);
+  body.set('api_key', cfg.apiKey);
+  body.set('timestamp', String(timestamp));
+  body.set('folder', folder);
+  body.set('public_id', publicId);
+  body.set('signature', signature);
 
   const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`;
-  const resp = await fetch(endpoint, { method: 'POST', body: form });
-  const json = (await resp.json()) as { secure_url?: string; error?: { message?: string } };
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: body.toString()
+  });
+
+  const rawText = await resp.text();
+  let json: { secure_url?: string; error?: { message?: string } } = {};
+  try {
+    json = JSON.parse(rawText) as { secure_url?: string; error?: { message?: string } };
+  } catch {
+    // Non-JSON response (e.g., 404 HTML when cloudName is wrong)
+  }
+
   if (!resp.ok || !json.secure_url || !json.secure_url.startsWith('https://res.cloudinary.com/')) {
-    throw new Error(json?.error?.message || 'Falha ao enviar imagem para o Cloudinary.');
+    const safeMsg = formatSafeCloudinaryError(resp.status, json?.error?.message);
+    console.error(`Cloudinary upload failed (${resp.status}):`, json?.error?.message || rawText.slice(0, 200));
+    throw new Error(safeMsg);
   }
   return json.secure_url;
 }
@@ -407,8 +484,9 @@ async function startServer() {
     '/uploads',
     (_req, res, next) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       next();
     },
     express.static(UPLOADS_DIR, { index: false })
@@ -423,6 +501,7 @@ async function startServer() {
       return;
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
     staticImagesHandler(req, res, next);
   });
@@ -521,8 +600,12 @@ async function startServer() {
           permanent: false
         });
       } catch (err) {
-        console.error('Erro no upload de imagem:', err);
-        res.status(500).json({ error: 'Falha ao guardar imagem na nuvem.' });
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Falha ao guardar imagem na nuvem.';
+        console.error('Erro no upload de imagem:', message);
+        res.status(500).json({ error: message });
       }
     }
   );

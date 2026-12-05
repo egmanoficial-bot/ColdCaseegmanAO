@@ -19,9 +19,54 @@ import {
   EyeOff,
   RefreshCw,
   Loader2,
-  Globe
+  Globe,
+  Link2,
+  AlertTriangle
 } from 'lucide-react';
 import { caseStorage } from '../../services/caseStorage';
+import { SafeImage } from '../SafeImage';
+
+function isTemporaryLocalUploadUrl(url?: string): boolean {
+  return typeof url === 'string' && url.trim().startsWith('/uploads/');
+}
+
+function validateExternalImageUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Cole o endereço completo (https://...) da imagem antes de aplicar.' };
+  }
+  if (trimmed.length > 1000) {
+    return { ok: false, error: 'O link da imagem ultrapassa o limite máximo de 1000 caracteres.' };
+  }
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/')) {
+    if (trimmed.includes('..') || trimmed.includes('\\')) {
+      return { ok: false, error: 'Caminho de imagem inválido.' };
+    }
+    return { ok: true, url: trimmed };
+  }
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+    return { ok: false, error: 'Links base64/blob não são suportados. Use um link público https:// (ex.: Cloudinary, ImgBB, Postimages).' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, error: 'O link tem de começar por https:// para funcionar com segurança no site.' };
+    }
+    if (
+      parsed.hostname === 'drive.google.com' &&
+      (parsed.pathname.includes('/file/d/') || parsed.pathname.includes('/open'))
+    ) {
+      return {
+        ok: false,
+        error:
+          'Links de visualização do Google Drive não carregam como imagem directa. Use o Cloudinary ou um alojador directo (ex.: ImgBB / Postimages) que termine em .jpg, .png ou .webp.'
+      };
+    }
+    return { ok: true, url: parsed.toString() };
+  } catch {
+    return { ok: false, error: 'Formato de link inválido. Exemplo válido: https://i.ibb.co/.../foto.jpg' };
+  }
+}
 
 interface CaseEditorModalProps {
   isOpen: boolean;
@@ -58,6 +103,8 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const extraPhotoInputRef = useRef<HTMLInputElement>(null);
   const replacePhotoInputRef = useRef<HTMLInputElement>(null);
   const [replacingPhotoId, setReplacingPhotoId] = useState<string | null>(null);
+  const [editingLinkPhotoId, setEditingLinkPhotoId] = useState<string | null>(null);
+  const [editingLinkUrl, setEditingLinkUrl] = useState('');
 
   const initialNumber = caseItemToEdit?.caseNumber
     ? caseItemToEdit.caseNumber.replace(/[^0-9]/g, '') || '0726'
@@ -107,6 +154,9 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [newPhotoTitle, setNewPhotoTitle] = useState('');
   const [newPhotoTag, setNewPhotoTag] = useState('PERÍCIA');
   const [newPhotoCaption, setNewPhotoCaption] = useState('');
+  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  const [coverUrlInput, setCoverUrlInput] = useState('');
+  const [victimUrlInput, setVictimUrlInput] = useState('');
 
   const [status, setStatus] = useState<PublicationStatus>(caseItemToEdit?.status || 'RASCUNHO');
   const [featured, setFeatured] = useState<boolean>(caseItemToEdit?.featured || false);
@@ -155,6 +205,11 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const formattedCaseNumber = `CASO #${caseNumberRaw.replace(/[^0-9A-Za-z-]/g, '') || '0726'}`;
   const isAngolaRegion = countryRegion.toLowerCase().includes('angola');
 
+  const temporaryLocalUrlsCount =
+    (isTemporaryLocalUploadUrl(coverImage) ? 1 : 0) +
+    (isTemporaryLocalUploadUrl(victimPhotoUrl) ? 1 : 0) +
+    evidenceImages.filter((img) => isTemporaryLocalUploadUrl(img.imageUrl)).length;
+
   const handleCoverFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -163,11 +218,14 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setIsUploadingCover(true);
     try {
       const targetCaseId = caseItemToEdit?.id || tempCaseIdRef.current;
-      const downloadUrl = await caseStorage.uploadPresentationImage(targetCaseId, file, 'cover');
+      const result = await caseStorage.uploadPresentationImageWithMeta(targetCaseId, file, 'cover');
       if (coverImage) {
         await caseStorage.deleteStorageImage(coverImage);
       }
-      setCoverImage(downloadUrl);
+      setCoverImage(result.imageUrl);
+      if (!result.permanent) {
+        setCloudinaryConfigured(false);
+      }
     } catch (err: any) {
       console.error('Erro no upload da capa:', err);
       setUploadError(err.message || 'Erro ao carregar a imagem de capa para o servidor.');
@@ -175,6 +233,20 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       setIsUploadingCover(false);
       if (coverImageInputRef.current) coverImageInputRef.current.value = '';
     }
+  };
+
+  const handleApplyCoverUrl = async () => {
+    setUploadError(null);
+    const check = validateExternalImageUrl(coverUrlInput);
+    if (!check.ok) {
+      setUploadError(check.error);
+      return;
+    }
+    if (coverImage && coverImage !== check.url) {
+      await caseStorage.deleteStorageImage(coverImage);
+    }
+    setCoverImage(check.url);
+    setCoverUrlInput('');
   };
 
   const handleRemoveCoverImage = async () => {
@@ -192,17 +264,34 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setIsUploadingVictim(true);
     try {
       const targetCaseId = caseItemToEdit?.id || tempCaseIdRef.current;
-      const downloadUrl = await caseStorage.uploadPresentationImage(targetCaseId, file, 'evidence');
+      const result = await caseStorage.uploadPresentationImageWithMeta(targetCaseId, file, 'evidence');
       if (victimPhotoUrl) {
         await caseStorage.deleteStorageImage(victimPhotoUrl);
       }
-      setVictimPhotoUrl(downloadUrl);
+      setVictimPhotoUrl(result.imageUrl);
+      if (!result.permanent) {
+        setCloudinaryConfigured(false);
+      }
     } catch (err: any) {
       setUploadError(err.message || 'Erro ao carregar foto da vítima.');
     } finally {
       setIsUploadingVictim(false);
       if (victimPhotoInputRef.current) victimPhotoInputRef.current.value = '';
     }
+  };
+
+  const handleApplyVictimUrl = async () => {
+    setUploadError(null);
+    const check = validateExternalImageUrl(victimUrlInput);
+    if (!check.ok) {
+      setUploadError(check.error);
+      return;
+    }
+    if (victimPhotoUrl && victimPhotoUrl !== check.url) {
+      await caseStorage.deleteStorageImage(victimPhotoUrl);
+    }
+    setVictimPhotoUrl(check.url);
+    setVictimUrlInput('');
   };
 
   const handleRemoveVictimPhoto = async () => {
@@ -229,19 +318,22 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setIsUploadingPhoto(true);
     try {
       const targetCaseId = caseItemToEdit?.id || tempCaseIdRef.current;
-      const downloadUrl = await caseStorage.uploadPresentationImage(targetCaseId, file, 'evidence');
+      const result = await caseStorage.uploadPresentationImageWithMeta(targetCaseId, file, 'evidence');
       const newImg: PublicEvidenceImage = {
         id: `ev-${Date.now()}`,
         title: newPhotoTitle.trim() || file.name.replace(/\.[^/.]+$/, ''),
         tag: newPhotoTag || 'PERÍCIA',
         caption: newPhotoCaption.trim() || 'Fotografia oficial autorizada para divulgação.',
-        imageUrl: downloadUrl,
+        imageUrl: result.imageUrl,
         isVisible: true,
         order: evidenceImages.length
       };
       setEvidenceImages((prev) => [...prev, newImg]);
       setNewPhotoTitle('');
       setNewPhotoCaption('');
+      if (!result.permanent) {
+        setCloudinaryConfigured(false);
+      }
     } catch (err: any) {
       console.error('Erro no upload da fotografia:', err);
       setUploadError(err.message || 'Erro ao carregar a fotografia para o servidor.');
@@ -249,6 +341,28 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       setIsUploadingPhoto(false);
       if (extraPhotoInputRef.current) extraPhotoInputRef.current.value = '';
     }
+  };
+
+  const handleAddExtraPhotoByUrl = () => {
+    setUploadError(null);
+    const check = validateExternalImageUrl(newPhotoUrl);
+    if (!check.ok) {
+      setUploadError(check.error);
+      return;
+    }
+    const newImg: PublicEvidenceImage = {
+      id: `ev-${Date.now()}`,
+      title: newPhotoTitle.trim() || `Evidência Fotográfica #${evidenceImages.length + 1}`,
+      tag: newPhotoTag || 'PERÍCIA',
+      caption: newPhotoCaption.trim() || 'Fotografia oficial autorizada para divulgação.',
+      imageUrl: check.url,
+      isVisible: true,
+      order: evidenceImages.length
+    };
+    setEvidenceImages((prev) => [...prev, newImg]);
+    setNewPhotoTitle('');
+    setNewPhotoCaption('');
+    setNewPhotoUrl('');
   };
 
   const handleReplacePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,16 +374,19 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     try {
       const targetCaseId = caseItemToEdit?.id || tempCaseIdRef.current;
       const oldPhoto = evidenceImages.find((img) => img.id === replacingPhotoId);
-      const downloadUrl = await caseStorage.uploadPresentationImage(targetCaseId, file, 'evidence');
+      const result = await caseStorage.uploadPresentationImageWithMeta(targetCaseId, file, 'evidence');
 
       if (oldPhoto?.imageUrl) {
         await caseStorage.deleteStorageImage(oldPhoto.imageUrl);
       }
 
       setEvidenceImages((prev) =>
-        prev.map((img) => (img.id === replacingPhotoId ? { ...img, imageUrl: downloadUrl } : img))
+        prev.map((img) => (img.id === replacingPhotoId ? { ...img, imageUrl: result.imageUrl } : img))
       );
       setReplacingPhotoId(null);
+      if (!result.permanent) {
+        setCloudinaryConfigured(false);
+      }
     } catch (err: any) {
       console.error('Erro ao substituir fotografia:', err);
       setUploadError(err.message || 'Erro ao substituir a fotografia.');
@@ -277,6 +394,24 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       setIsUploadingPhoto(false);
       if (replacePhotoInputRef.current) replacePhotoInputRef.current.value = '';
     }
+  };
+
+  const handleReplacePhotoByUrl = async (photoId: string) => {
+    setUploadError(null);
+    const check = validateExternalImageUrl(editingLinkUrl);
+    if (!check.ok) {
+      setUploadError(check.error);
+      return;
+    }
+    const oldPhoto = evidenceImages.find((img) => img.id === photoId);
+    if (oldPhoto?.imageUrl && oldPhoto.imageUrl !== check.url) {
+      await caseStorage.deleteStorageImage(oldPhoto.imageUrl);
+    }
+    setEvidenceImages((prev) =>
+      prev.map((img) => (img.id === photoId ? { ...img, imageUrl: check.url } : img))
+    );
+    setEditingLinkPhotoId(null);
+    setEditingLinkUrl('');
   };
 
   const handleMovePhoto = (index: number, direction: 'up' | 'down') => {
@@ -740,17 +875,32 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 <div className="p-3.5 bg-emerald-950/30 border border-emerald-800/70 flex items-center gap-3 text-xs font-mono text-emerald-200">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
-                    <strong>Cloudinary Ativo:</strong> todas as fotos enviadas ficam guardadas permanentemente na nuvem (nunca se perdem ao reiniciar o servidor).
+                    <strong>Cloudinary Ativo:</strong> todas as fotos enviadas ficam guardadas permanentemente na nuvem e visíveis para todos os visitantes em qualquer dispositivo.
                   </span>
                 </div>
               ) : cloudinaryConfigured === false ? (
-                <div className="p-3.5 bg-amber-950/30 border border-amber-800/70 flex items-start gap-3 text-xs font-mono text-amber-200 leading-relaxed">
-                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Modo Temporário para Fotos Novas:</strong> os textos do caso ficam gravados para sempre no Firestore, mas para que <strong>novas fotos carregadas</strong> também fiquem na nuvem permanente (Cloudinary), adicione <code className="text-amber-100">CLOUDINARY_CLOUD_NAME</code>, <code className="text-amber-100">CLOUDINARY_API_KEY</code> e <code className="text-amber-100">CLOUDINARY_API_SECRET</code> em Settings → Secrets.
-                  </span>
+                <div className="p-4 bg-amber-950/35 border border-amber-700/80 flex items-start gap-3 text-xs font-mono text-amber-100 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p>
+                      <strong>Cloudinary não configurado neste servidor:</strong> se carregar um ficheiro do PC aqui, ele fica gravado apenas no disco temporário deste servidor (<code>/uploads/...</code>) e <strong>outros clientes não verão a imagem</strong> se acederem noutro endereço ou após o servidor reiniciar.
+                    </p>
+                    <p className="text-amber-200/90">
+                      <strong>Para que todos os clientes vejam as fotos:</strong> configure gratuitamente as 3 variáveis <code className="text-white">CLOUDINARY_CLOUD_NAME</code>, <code className="text-white">CLOUDINARY_API_KEY</code> e <code className="text-white">CLOUDINARY_API_SECRET</code> no Render — ou cole abaixo um <strong>link directo público (<code className="text-white">https://...</code>)</strong> da imagem (ex.: ImgBB, Postimages ou Cloudinary).
+                    </p>
+                  </div>
                 </div>
               ) : null}
+
+              {temporaryLocalUrlsCount > 0 && (
+                <div className="p-4 bg-red-950/60 border border-red-700 flex items-start gap-3 text-xs font-mono text-red-100 leading-relaxed">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Atenção ({temporaryLocalUrlsCount} {temporaryLocalUrlsCount === 1 ? 'imagem temporária' : 'imagens temporárias'}):</strong>{' '}
+                    existem imagens neste caso a apontar para <code className="text-white">/uploads/public_previews/...</code>. Só costumam aparecer na sua própria sessão/cache local e falham para outros utilizadores. Substitua por um envio com Cloudinary activo, por um link directo <code className="text-white">https://...</code> ou por uma capa do sistema.
+                  </span>
+                </div>
+              )}
 
               {uploadError && (
                 <div className="p-3 bg-red-950/80 border border-red-700 text-xs font-mono text-red-200 flex items-center gap-2">
@@ -761,18 +911,38 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
               {/* 1. Capa do Caso */}
               <div className="space-y-4 p-5 bg-[#0A0A0C] border border-stone-800">
-                <div className="flex items-center justify-between border-b border-stone-800 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2">
                   <div className="flex items-center gap-2 text-xs font-mono text-stone-200 font-bold uppercase">
                     <ImageIcon className="w-4 h-4 text-emerald-400" />
                     <span>Capa do Caso</span>
                   </div>
-                  <span className="text-[10px] font-mono text-stone-400">Exibida no catálogo público</span>
+                  <div className="flex items-center gap-2">
+                    {coverImage && (
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
+                          isTemporaryLocalUploadUrl(coverImage)
+                            ? 'bg-red-950/70 text-red-300 border-red-700'
+                            : 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                        }`}
+                      >
+                        {isTemporaryLocalUploadUrl(coverImage)
+                          ? 'LOCAL TEMPORÁRIO (SÓ ESTE SERVIDOR)'
+                          : 'VISÍVEL PARA TODOS'}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono text-stone-400">Exibida no catálogo público</span>
+                  </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-6">
+                <div className="flex flex-col sm:flex-row items-start gap-6">
                   <div className="w-36 h-48 overflow-hidden border border-stone-700 bg-[#111114] shrink-0 relative flex items-center justify-center">
                     {coverImage ? (
-                      <img src={coverImage} alt="Capa" className="w-full h-full object-cover" />
+                      <SafeImage
+                        src={coverImage}
+                        alt="Capa"
+                        fallbackLabel="Capa indisponível"
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       <span className="text-[10px] font-mono text-stone-500 uppercase text-center px-2">Sem Capa</span>
                     )}
@@ -817,6 +987,29 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                       )}
                     </div>
 
+                    <div className="space-y-1.5 pt-1">
+                      <label className="text-[11px] font-mono text-stone-300 flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Ou colar link directo da imagem (https://...):</span>
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="url"
+                          value={coverUrlInput}
+                          onChange={(e) => setCoverUrlInput(e.target.value)}
+                          placeholder="https://i.ibb.co/.../capa.jpg"
+                          className="flex-1 bg-[#111114] border border-stone-800 px-3 py-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCoverUrl}
+                          className="px-3.5 py-2 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-emerald-300 font-mono text-xs font-bold transition-colors cursor-pointer shrink-0"
+                        >
+                          Aplicar Link
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="space-y-1">
                       <label className="text-[11px] font-mono text-stone-400 block">Ou seleccionar uma imagem do sistema:</label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
@@ -840,51 +1033,88 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
               {/* 2. Fotografia da Vítima */}
               <div className="space-y-3 p-5 bg-[#0A0A0C] border border-stone-800">
-                <div className="flex items-center justify-between border-b border-stone-800 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2">
                   <div className="flex items-center gap-2 text-xs font-mono text-stone-200 font-bold uppercase">
                     <User className="w-4 h-4 text-red-400" />
                     <span>Fotografia da Vítima</span>
                   </div>
-                  <span className="text-[10px] font-mono text-stone-400">Opcional · Ficha forense</span>
+                  <div className="flex items-center gap-2">
+                    {victimPhotoUrl && (
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
+                          isTemporaryLocalUploadUrl(victimPhotoUrl)
+                            ? 'bg-red-950/70 text-red-300 border-red-700'
+                            : 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                        }`}
+                      >
+                        {isTemporaryLocalUploadUrl(victimPhotoUrl) ? 'TEMPORÁRIO' : 'PÚBLICO'}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono text-stone-400">Opcional · Ficha forense</span>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="w-20 h-24 border border-stone-700 bg-[#111114] overflow-hidden flex items-center justify-center shrink-0">
                     {victimPhotoUrl ? (
-                      <img src={victimPhotoUrl} alt="Vítima" className="w-full h-full object-cover" />
+                      <SafeImage
+                        src={victimPhotoUrl}
+                        alt="Vítima"
+                        fallbackLabel="Vítima"
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       <span className="text-[10px] font-mono text-stone-500 text-center px-1">Sem Foto</span>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <input
-                      type="file"
-                      ref={victimPhotoInputRef}
-                      accept="image/*"
-                      onChange={handleVictimPhotoUpload}
-                      className="hidden"
-                    />
-                    <button
-                      onClick={() => victimPhotoInputRef.current?.click()}
-                      type="button"
-                      disabled={isUploadingVictim}
-                      className="flex items-center gap-2 px-3.5 py-2 bg-[#111114] hover:bg-stone-800 border border-stone-700 text-stone-200 font-mono text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      {isUploadingVictim ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                      <span>{isUploadingVictim ? 'A enviar...' : 'Carregar Foto da Vítima'}</span>
-                    </button>
-
-                    {victimPhotoUrl && (
+                  <div className="flex-1 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="file"
+                        ref={victimPhotoInputRef}
+                        accept="image/*"
+                        onChange={handleVictimPhotoUpload}
+                        className="hidden"
+                      />
                       <button
-                        onClick={handleRemoveVictimPhoto}
+                        onClick={() => victimPhotoInputRef.current?.click()}
                         type="button"
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#111114] hover:bg-red-950/60 text-red-400 border border-stone-700 hover:border-red-800 font-mono text-xs font-bold transition-colors cursor-pointer"
+                        disabled={isUploadingVictim}
+                        className="flex items-center gap-2 px-3.5 py-2 bg-[#111114] hover:bg-stone-800 border border-stone-700 text-stone-200 font-mono text-xs font-bold transition-colors cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Apagar Foto da Vítima</span>
+                        {isUploadingVictim ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>{isUploadingVictim ? 'A enviar...' : 'Carregar Foto da Vítima'}</span>
                       </button>
-                    )}
+
+                      {victimPhotoUrl && (
+                        <button
+                          onClick={handleRemoveVictimPhoto}
+                          type="button"
+                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#111114] hover:bg-red-950/60 text-red-400 border border-stone-700 hover:border-red-800 font-mono text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar Foto da Vítima</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={victimUrlInput}
+                        onChange={(e) => setVictimUrlInput(e.target.value)}
+                        placeholder="Ou colar link directo https://... da foto da vítima"
+                        className="flex-1 bg-[#111114] border border-stone-800 px-3 py-1.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyVictimUrl}
+                        className="px-3 py-1.5 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-emerald-300 font-mono text-xs font-bold transition-colors cursor-pointer shrink-0"
+                      >
+                        Aplicar Link
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -970,6 +1200,28 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                       className="w-full bg-[#0A0A0C] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
                     />
                   </div>
+                  <div className="space-y-1 pt-1 border-t border-stone-800/80">
+                    <label className="text-[10px] font-mono text-stone-300 flex items-center gap-1.5">
+                      <Link2 className="w-3 h-3 text-emerald-400" />
+                      <span>Ou adicionar fotografia por link directo (https://...):</span>
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={newPhotoUrl}
+                        onChange={(e) => setNewPhotoUrl(e.target.value)}
+                        placeholder="https://i.ibb.co/.../evidencia.jpg"
+                        className="flex-1 bg-[#0A0A0C] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddExtraPhotoByUrl}
+                        className="px-3.5 py-2 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-emerald-300 font-mono text-xs font-bold transition-colors cursor-pointer shrink-0"
+                      >
+                        Adicionar por Link
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <input
@@ -984,84 +1236,150 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   {evidenceImages.map((img, idx) => (
                     <div
                       key={img.id}
-                      className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 bg-[#111114] border border-stone-800 hover:border-stone-700 transition-colors"
+                      className="p-3.5 bg-[#111114] border border-stone-800 hover:border-stone-700 transition-colors space-y-3"
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className="text-[11px] font-mono text-stone-500 font-bold w-6 text-center tabular-nums">
-                          #{idx + 1}
-                        </span>
-                        <img src={img.imageUrl} alt={img.title} className="w-16 h-14 object-cover border border-stone-800 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-mono font-bold text-[#F2EFE9] truncate">{img.title}</span>
-                            <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 border ${
-                              img.isVisible !== false
-                                ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
-                                : 'bg-stone-900 text-stone-400 border-stone-800'
-                            }`}>
-                              {img.isVisible !== false ? 'VISÍVEL AO PÚBLICO' : 'OCULTO'}
-                            </span>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <span className="text-[11px] font-mono text-stone-500 font-bold w-6 text-center tabular-nums">
+                            #{idx + 1}
+                          </span>
+                          <div className="w-16 h-14 border border-stone-800 shrink-0 overflow-hidden bg-[#0A0A0C]">
+                            <SafeImage
+                              src={img.imageUrl}
+                              alt={img.title}
+                              fallbackLabel="Erro"
+                              className="w-full h-full object-cover"
+                            />
                           </div>
-                          <div className="text-[10px] font-mono text-amber-400 mt-0.5">{img.tag}</div>
-                          <div className="text-[10px] font-mono text-stone-400 truncate max-w-sm">{img.caption}</div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-mono font-bold text-[#F2EFE9] truncate">{img.title}</span>
+                              <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 border ${
+                                img.isVisible !== false
+                                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                                  : 'bg-stone-900 text-stone-400 border-stone-800'
+                              }`}>
+                                {img.isVisible !== false ? 'VISÍVEL AO PÚBLICO' : 'OCULTO'}
+                              </span>
+                              {isTemporaryLocalUploadUrl(img.imageUrl) && (
+                                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 border bg-red-950/70 text-red-300 border-red-700">
+                                  TEMPORÁRIO (/uploads)
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-mono text-amber-400 mt-0.5">{img.tag}</div>
+                            <div className="text-[10px] font-mono text-stone-400 truncate max-w-sm">{img.caption}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                          <button
+                            onClick={() => handleToggleVisibility(img.id)}
+                            type="button"
+                            className={`p-1.5 transition-colors cursor-pointer border ${
+                              img.isVisible !== false
+                                ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800 hover:bg-emerald-900/60'
+                                : 'bg-stone-900 text-stone-400 border-stone-800 hover:text-white'
+                            }`}
+                            title={img.isVisible !== false ? 'Ocultar imagem do catálogo' : 'Tornar imagem visível no catálogo'}
+                          >
+                            {img.isVisible !== false ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+
+                          <button
+                            onClick={() => handleMovePhoto(idx, 'up')}
+                            disabled={idx === 0}
+                            type="button"
+                            className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
+                            title="Mover para cima"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => handleMovePhoto(idx, 'down')}
+                            disabled={idx === evidenceImages.length - 1}
+                            type="button"
+                            className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
+                            title="Mover para baixo"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              setReplacingPhotoId(img.id);
+                              replacePhotoInputRef.current?.click();
+                            }}
+                            type="button"
+                            className="p-1.5 text-stone-400 hover:text-amber-300 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
+                            title="Substituir carregando novo ficheiro"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              if (editingLinkPhotoId === img.id) {
+                                setEditingLinkPhotoId(null);
+                                setEditingLinkUrl('');
+                              } else {
+                                setEditingLinkPhotoId(img.id);
+                                setEditingLinkUrl(img.imageUrl.startsWith('https://') ? img.imageUrl : '');
+                              }
+                            }}
+                            type="button"
+                            className={`p-1.5 transition-colors cursor-pointer border ${
+                              editingLinkPhotoId === img.id
+                                ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700'
+                                : 'text-stone-400 hover:text-emerald-300 hover:bg-stone-800 border-stone-800'
+                            }`}
+                            title="Substituir colando link directo (https://...)"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => handleRemovePhoto(img.id)}
+                            type="button"
+                            className="p-1.5 text-stone-400 hover:text-red-400 hover:bg-stone-900 transition-colors cursor-pointer border border-stone-800"
+                            title="Eliminar fotografia"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                        <button
-                          onClick={() => handleToggleVisibility(img.id)}
-                          type="button"
-                          className={`p-1.5 transition-colors cursor-pointer border ${
-                            img.isVisible !== false
-                              ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800 hover:bg-emerald-900/60'
-                              : 'bg-stone-900 text-stone-400 border-stone-800 hover:text-white'
-                          }`}
-                          title={img.isVisible !== false ? 'Ocultar imagem do catálogo' : 'Tornar imagem visível no catálogo'}
-                        >
-                          {img.isVisible !== false ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                        </button>
-
-                        <button
-                          onClick={() => handleMovePhoto(idx, 'up')}
-                          disabled={idx === 0}
-                          type="button"
-                          className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
-                          title="Mover para cima"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          onClick={() => handleMovePhoto(idx, 'down')}
-                          disabled={idx === evidenceImages.length - 1}
-                          type="button"
-                          className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
-                          title="Mover para baixo"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            setReplacingPhotoId(img.id);
-                            replacePhotoInputRef.current?.click();
-                          }}
-                          type="button"
-                          className="p-1.5 text-stone-400 hover:text-amber-300 hover:bg-stone-800 transition-colors cursor-pointer border border-stone-800"
-                          title="Substituir ficheiro de imagem"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          onClick={() => handleRemovePhoto(img.id)}
-                          type="button"
-                          className="p-1.5 text-stone-400 hover:text-red-400 hover:bg-stone-900 transition-colors cursor-pointer border border-stone-800"
-                          title="Eliminar fotografia"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {editingLinkPhotoId === img.id && (
+                        <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-stone-800/80">
+                          <input
+                            type="url"
+                            value={editingLinkUrl}
+                            onChange={(e) => setEditingLinkUrl(e.target.value)}
+                            placeholder="Cole o novo link directo https://... para esta imagem"
+                            className="flex-1 bg-[#0A0A0C] border border-stone-700 px-3 py-1.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
+                          />
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleReplacePhotoByUrl(img.id)}
+                              className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white font-mono text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              Aplicar Novo Link
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLinkPhotoId(null);
+                                setEditingLinkUrl('');
+                              }}
+                              className="px-3 py-1.5 bg-[#0A0A0C] hover:bg-stone-800 border border-stone-700 text-stone-300 font-mono text-xs transition-colors cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1314,6 +1632,19 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Manual PDF: {pdfFileName} ({pdfFileSize}) — Protegido na Área Privada</span>
                 </div>
+                {temporaryLocalUrlsCount > 0 ? (
+                  <div className="flex items-start gap-2 text-amber-300 pt-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      Aviso de Imagens: {temporaryLocalUrlsCount} {temporaryLocalUrlsCount === 1 ? 'imagem está' : 'imagens estão'} em armazenamento local temporário (/uploads/) e não aparecerão para clientes noutros servidores.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Imagens: todas as fotos estão em endereço público permanente</span>
+                  </div>
+                )}
               </div>
             </div>
           )}
