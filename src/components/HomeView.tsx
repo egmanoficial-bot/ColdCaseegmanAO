@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { ColdCaseItem } from '../types/case';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   ShieldCheck,
   Brain,
   FileCheck2,
@@ -19,6 +21,7 @@ const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
 
 interface HomeViewProps {
   featuredCase: ColdCaseItem | null;
+  featuredCases?: ColdCaseItem[];
   latestCases: ColdCaseItem[];
   onSelectCase: (caseId: string) => void;
   onExploreCatalog: () => void;
@@ -27,6 +30,7 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   featuredCase,
+  featuredCases = [],
   latestCases,
   onSelectCase,
   onExploreCatalog,
@@ -34,10 +38,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { marks, toggleMark } = useVisitorMarks();
 
+  const activeFeaturedList = (
+    featuredCases.length > 0
+      ? featuredCases
+      : featuredCase
+      ? [featuredCase]
+      : []
+  ).slice(0, 3);
+
+  const [activeFeaturedIndex, setActiveFeaturedIndex] = useState(0);
+
+  useEffect(() => {
+    if (activeFeaturedIndex >= activeFeaturedList.length && activeFeaturedList.length > 0) {
+      setActiveFeaturedIndex(0);
+    }
+  }, [activeFeaturedIndex, activeFeaturedList.length]);
+
+  const safeFeaturedIndex =
+    activeFeaturedList.length > 0
+      ? Math.min(activeFeaturedIndex, activeFeaturedList.length - 1)
+      : 0;
+  const currentFeatured = activeFeaturedList[safeFeaturedIndex] || null;
+
+  const handlePrevFeatured = () => {
+    if (activeFeaturedList.length <= 1) return;
+    setActiveFeaturedIndex((prev) =>
+      prev <= 0 ? activeFeaturedList.length - 1 : prev - 1
+    );
+  };
+
+  const handleNextFeatured = () => {
+    if (activeFeaturedList.length <= 1) return;
+    setActiveFeaturedIndex((prev) =>
+      prev >= activeFeaturedList.length - 1 ? 0 : prev + 1
+    );
+  };
+
   // Casos exibidos na grelha de pastas físicas da página inicial
+  const nonFeaturedPool = latestCases.filter(
+    (c) => !activeFeaturedList.some((f) => f.id === c.id)
+  );
   const showcaseCases = (
-    featuredCase
-      ? latestCases.filter((c) => c.id !== featuredCase.id)
+    nonFeaturedPool.length >= 3
+      ? nonFeaturedPool
+      : currentFeatured
+      ? latestCases.filter((c) => c.id !== currentFeatured.id)
       : latestCases
   ).slice(0, 3);
 
@@ -207,121 +252,225 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 4. PROCESSO PRINCIPAL EM DESTAQUE */}
-      {featuredCase && (
+      {/* 4. PROCESSOS EM DESTAQUE (CARROSSEL ATÉ 3 CASOS) */}
+      {activeFeaturedList.length > 0 && (
         <section className="border-b border-stone-800/90 bg-[#0D0D11]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-16 space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-800 pb-5">
               <div>
                 <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500 mb-1">
-                  Processo Prioritário em Arquivo
+                  Processos Prioritários em Arquivo
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9]">
-                  Investigação em Destaque
+                  Investigações em Destaque
                 </h2>
               </div>
 
-              <button
-                onClick={onExploreCatalog}
-                type="button"
-                className="text-xs font-mono text-stone-300 hover:text-red-400 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <span>Ver arquivo completo</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              <div className="flex flex-wrap items-center gap-4">
+                {/* Controlos de navegação frente / trás e selector numérico */}
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handlePrevFeatured}
+                    disabled={activeFeaturedList.length <= 1}
+                    type="button"
+                    aria-label="Caso em destaque anterior"
+                    title="Anterior"
+                    className="w-10 h-10 border border-stone-700 bg-[#121216] hover:border-red-600 hover:bg-red-950/30 disabled:opacity-40 disabled:cursor-not-allowed text-[#F2EFE9] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch bg-[#121216] border border-stone-800 p-5 sm:p-7">
-              {/* Fotografia do processo */}
-              <div className="lg:col-span-5 relative aspect-[16/10] lg:aspect-auto lg:min-h-[300px] bg-[#0A0A0C] border border-stone-800 overflow-hidden">
-                <SafeImage
-                  src={featuredCase.coverImage}
-                  alt={featuredCase.title}
-                  loading="eager"
-                  fallbackLabel={featuredCase.caseNumber}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute top-3 left-3 bg-red-700 text-white font-mono text-xs font-black tracking-wider px-3 py-1">
-                  {featuredCase.caseNumber}
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="rubber-stamp-red absolute bottom-3 right-3 px-2.5 py-0.5 bg-[#D3B180]/90 font-mono font-black text-[10px] tracking-[0.2em] uppercase -rotate-6"
-                >
-                  EM DESTAQUE
-                </div>
-              </div>
-
-              {/* Dados do processo */}
-              <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
-                    <span className="text-red-400 font-bold uppercase">{featuredCase.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-stone-200">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>
-                        {featuredCase.countryRegion || 'Internacional'} — {featuredCase.location}
-                      </span>
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <RatingBadge
-                      average={featuredCase.ratingAverage}
-                      count={featuredCase.ratingCount}
-                      compact
-                    />
-                  </div>
-
-                  <h3 className="text-2xl sm:text-3xl font-cinzel font-black text-[#F2EFE9] leading-tight">
-                    {featuredCase.title}
-                  </h3>
-
-                  <p className="text-xs font-mono text-stone-400">
-                    {featuredCase.subtitle}
-                  </p>
-
-                  <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
-                    {featuredCase.shortSummary}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-stone-800">
-                  <div className="flex flex-wrap items-center gap-6 font-mono text-xs">
-                    <div>
-                      <span className="text-stone-500 uppercase text-[10px] block">
-                        Dificuldade
-                      </span>
-                      <span className="text-[#F2EFE9] font-bold">{featuredCase.difficulty}</span>
+                  {activeFeaturedList.length > 1 && (
+                    <div className="flex items-center gap-1" role="tablist" aria-label="Selecionar destaque">
+                      {activeFeaturedList.map((item, idx) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={idx === safeFeaturedIndex}
+                          onClick={() => setActiveFeaturedIndex(idx)}
+                          className={`h-10 px-3 border text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                            idx === safeFeaturedIndex
+                              ? 'border-red-600 bg-red-700 text-white'
+                              : 'border-stone-800 bg-[#121216] text-stone-400 hover:text-white hover:border-stone-600'
+                          }`}
+                        >
+                          0{idx + 1}
+                        </button>
+                      ))}
                     </div>
-                    <div>
-                      <span className="text-stone-500 uppercase text-[10px] block">
-                        Duração Média
-                      </span>
-                      <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1 tabular-nums">
-                        <Clock className="w-3 h-3 text-stone-400" />
-                        {featuredCase.estimatedDuration}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-stone-500 uppercase text-[10px] block">
-                        Valor PDF
-                      </span>
-                      <span className="text-lg font-bold text-[#F2EFE9] tabular-nums">
-                        {featuredCase.priceKz.toLocaleString('pt-AO')}{' '}
-                        <span className="text-xs text-emerald-400">Kz</span>
-                      </span>
-                    </div>
-                  </div>
+                  )}
 
                   <button
-                    onClick={() => onSelectCase(featuredCase.id)}
+                    onClick={handleNextFeatured}
+                    disabled={activeFeaturedList.length <= 1}
                     type="button"
-                    className="inline-flex items-center gap-2.5 px-6 py-3 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                    aria-label="Próximo caso em destaque"
+                    title="Seguinte"
+                    className="w-10 h-10 border border-stone-700 bg-[#121216] hover:border-red-600 hover:bg-red-950/30 disabled:opacity-40 disabled:cursor-not-allowed text-[#F2EFE9] flex items-center justify-center transition-colors cursor-pointer"
                   >
-                    <span>Consultar Processo</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
+
+                <button
+                  onClick={onExploreCatalog}
+                  type="button"
+                  className="text-xs font-mono text-stone-300 hover:text-red-400 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <span>Ver arquivo completo</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Pista deslizante horizontal */}
+            <div className="overflow-hidden border border-stone-800 bg-[#121216]">
+              <div
+                className="flex transition-transform duration-500 ease-out"
+                style={{ transform: `translateX(-${safeFeaturedIndex * 100}%)` }}
+              >
+                {activeFeaturedList.map((item, idx) => {
+                  const rankNumber = idx + 1;
+                  return (
+                    <div
+                      key={item.id}
+                      className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch p-5 sm:p-7"
+                    >
+                      {/* Fotografia do processo */}
+                      <div className="lg:col-span-5 relative aspect-[16/10] lg:aspect-auto lg:min-h-[300px] bg-[#0A0A0C] border border-stone-800 overflow-hidden">
+                        <SafeImage
+                          src={item.coverImage}
+                          alt={item.title}
+                          loading={idx === 0 ? 'eager' : 'lazy'}
+                          fallbackLabel={item.caseNumber}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute top-3 left-3 bg-red-700 text-white font-mono text-xs font-black tracking-wider px-3 py-1">
+                          {item.caseNumber}
+                        </div>
+                        <div className="absolute top-3 right-3 bg-[#0A0A0C]/90 border border-red-600/80 text-[#F2EFE9] font-cinzel font-black text-xl sm:text-2xl leading-none px-3 py-1.5 tabular-nums shadow-lg">
+                          #{rankNumber}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="rubber-stamp-red absolute bottom-3 right-3 px-2.5 py-0.5 bg-[#D3B180]/90 font-mono font-black text-[10px] tracking-[0.2em] uppercase -rotate-6"
+                        >
+                          DESTAQUE 0{rankNumber}
+                        </div>
+                      </div>
+
+                      {/* Dados do processo + Número Grande de Destaque */}
+                      <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="space-y-2.5 min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
+                                <span className="text-red-400 font-bold uppercase">{item.category}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 text-stone-200">
+                                  <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  <span>
+                                    {item.countryRegion || 'Internacional'} — {item.location}
+                                  </span>
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <RatingBadge
+                                  average={item.ratingAverage}
+                                  count={item.ratingCount}
+                                  compact
+                                />
+                              </div>
+
+                              <h3 className="text-2xl sm:text-3xl font-cinzel font-black text-[#F2EFE9] leading-tight">
+                                {item.title}
+                              </h3>
+                            </div>
+
+                            {/* Número grande indicando o nível de destaque (01, 02, 03) */}
+                            <div className="shrink-0 text-right border-l border-stone-800 pl-4 sm:pl-5 select-none">
+                              <span className="block text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-stone-500">
+                                Destaque
+                              </span>
+                              <span className="block text-5xl sm:text-6xl font-cinzel font-black text-red-600 leading-none tabular-nums">
+                                0{rankNumber}
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-xs font-mono text-stone-400">
+                            {item.subtitle}
+                          </p>
+
+                          <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+                            {item.shortSummary}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-stone-800">
+                          <div className="flex flex-wrap items-center gap-6 font-mono text-xs">
+                            <div>
+                              <span className="text-stone-500 uppercase text-[10px] block">
+                                Dificuldade
+                              </span>
+                              <span className="text-[#F2EFE9] font-bold">{item.difficulty}</span>
+                            </div>
+                            <div>
+                              <span className="text-stone-500 uppercase text-[10px] block">
+                                Duração Média
+                              </span>
+                              <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1 tabular-nums">
+                                <Clock className="w-3 h-3 text-stone-400" />
+                                {item.estimatedDuration}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-stone-500 uppercase text-[10px] block">
+                                Valor PDF
+                              </span>
+                              <span className="text-lg font-bold text-[#F2EFE9] tabular-nums">
+                                {item.priceKz.toLocaleString('pt-AO')}{' '}
+                                <span className="text-xs text-emerald-400">Kz</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5">
+                            {activeFeaturedList.length > 1 && (
+                              <div className="flex items-center gap-1.5 sm:hidden">
+                                <button
+                                  onClick={handlePrevFeatured}
+                                  type="button"
+                                  aria-label="Destaque anterior"
+                                  className="w-10 h-10 border border-stone-700 bg-[#0A0A0C] text-stone-200 flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={handleNextFeatured}
+                                  type="button"
+                                  aria-label="Próximo destaque"
+                                  className="w-10 h-10 border border-stone-700 bg-[#0A0A0C] text-stone-200 flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronRight className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+
+                            <button
+                              onClick={() => onSelectCase(item.id)}
+                              type="button"
+                              className="inline-flex items-center gap-2.5 px-6 py-3 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              <span>Consultar Processo</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

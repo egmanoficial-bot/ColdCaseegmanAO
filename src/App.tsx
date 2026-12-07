@@ -30,6 +30,7 @@ export default function App() {
   const [publicCases, setPublicCases] = useState<ColdCaseItem[]>(() => caseStorage.getPublicCases());
   const [adminCases, setAdminCases] = useState<ColdCaseItem[]>(() => caseStorage.getAdminAllCases());
   const [featuredCase, setFeaturedCase] = useState<ColdCaseItem | null>(() => caseStorage.getFeaturedPublicCase());
+  const [featuredCases, setFeaturedCases] = useState<ColdCaseItem[]>(() => caseStorage.getFeaturedPublicCases());
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -42,6 +43,7 @@ export default function App() {
     setPublicCases(caseStorage.getPublicCases());
     setAdminCases(caseStorage.getAdminAllCases());
     setFeaturedCase(caseStorage.getFeaturedPublicCase());
+    setFeaturedCases(caseStorage.getFeaturedPublicCases());
   }, []);
 
   useEffect(() => {
@@ -213,7 +215,8 @@ export default function App() {
         {currentView === 'home' && (
           <HomeView
             featuredCase={featuredCase}
-            latestCases={publicCases.slice(0, 4)}
+            featuredCases={featuredCases}
+            latestCases={publicCases.slice(0, 6)}
             onSelectCase={handleSelectCase}
             onExploreCatalog={() => handleNavigate('catalog')}
             onHowItWorks={() => handleNavigate('how-it-works')}

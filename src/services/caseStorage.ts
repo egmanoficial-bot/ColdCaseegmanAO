@@ -413,10 +413,18 @@ class CaseStorageService {
     return found ? { ...found } : null;
   }
 
+  public getFeaturedPublicCases(): ColdCaseItem[] {
+    const featuredList = this.publicCases
+      .filter((c) => c.featured)
+      .slice(0, 3)
+      .map((c) => ({ ...c }));
+    if (featuredList.length > 0) return featuredList;
+    return this.publicCases.length > 0 ? [{ ...this.publicCases[0] }] : [];
+  }
+
   public getFeaturedPublicCase(): ColdCaseItem | null {
-    const featured = this.publicCases.find((c) => c.featured);
-    if (featured) return { ...featured };
-    return this.publicCases.length > 0 ? { ...this.publicCases[0] } : null;
+    const list = this.getFeaturedPublicCases();
+    return list.length > 0 ? list[0] : null;
   }
 
   public getAdminAllCases(): ColdCaseItem[] {
@@ -704,7 +712,7 @@ class CaseStorageService {
       }
 
       if (newCaseData.featured) {
-        await this.clearOtherFeaturedCases(caseId);
+        await this.enforceFeaturedLimit(caseId, 3);
       }
       await this.refreshAdminCases();
       const nowIso = new Date().toISOString();
@@ -760,7 +768,7 @@ class CaseStorageService {
       }
 
       if (mergedInput.featured) {
-        await this.clearOtherFeaturedCases(id);
+        await this.enforceFeaturedLimit(id, 3);
       }
       await this.refreshAdminCases();
       return {
@@ -788,38 +796,61 @@ class CaseStorageService {
     }
   }
 
-  private async clearOtherFeaturedCases(activeId: string): Promise<void> {
+  private async enforceFeaturedLimit(keepId: string, maxFeatured = 3): Promise<void> {
     const snap = await getDocs(collection(db, 'cases'));
+    const otherFeatured = snap.docs.filter(
+      (docSnap) => docSnap.id !== keepId && Boolean(docSnap.data()?.featured)
+    );
+    const maxOthers = Math.max(0, maxFeatured - 1);
+    if (otherFeatured.length <= maxOthers) return;
+
+    const excess = otherFeatured.slice(maxOthers);
     const batch = writeBatch(db);
-    let hasUpdates = false;
-    for (const docSnap of snap.docs) {
-      if (docSnap.id !== activeId && Boolean(docSnap.data()?.featured)) {
-        batch.update(docSnap.ref, {
+    for (const docSnap of excess) {
+      batch.update(docSnap.ref, {
+        featured: false,
+        updatedAt: serverTimestamp()
+      });
+    }
+    await batch.commit();
+  }
+
+  public async setFeaturedCase(
+    id: string
+  ): Promise<{ featured: boolean; count: number; limitReached?: boolean }> {
+    if (!authService.isAuthenticated()) {
+      return { featured: false, count: 0 };
+    }
+    try {
+      const targetRef = doc(db, 'cases', id);
+      const targetSnap = await getDoc(targetRef);
+      if (!targetSnap.exists()) {
+        return { featured: false, count: 0 };
+      }
+
+      const currentlyFeatured = Boolean(targetSnap.data()?.featured);
+      const allSnap = await getDocs(collection(db, 'cases'));
+      const featuredDocs = allSnap.docs.filter((d) => Boolean(d.data()?.featured));
+
+      if (currentlyFeatured) {
+        await updateDoc(targetRef, {
           featured: false,
           updatedAt: serverTimestamp()
         });
-        hasUpdates = true;
+        await this.refreshAdminCases();
+        return { featured: false, count: Math.max(0, featuredDocs.length - 1) };
       }
-    }
-    if (hasUpdates) {
-      await batch.commit();
-    }
-  }
 
-  public async setFeaturedCase(id: string): Promise<boolean> {
-    if (!authService.isAuthenticated()) return false;
-    try {
-      const snap = await getDocs(collection(db, 'cases'));
-      const batch = writeBatch(db);
-      for (const docSnap of snap.docs) {
-        batch.update(docSnap.ref, {
-          featured: docSnap.id === id,
-          updatedAt: serverTimestamp()
-        });
+      if (featuredDocs.length >= 3) {
+        return { featured: false, count: featuredDocs.length, limitReached: true };
       }
-      await batch.commit();
+
+      await updateDoc(targetRef, {
+        featured: true,
+        updatedAt: serverTimestamp()
+      });
       await this.refreshAdminCases();
-      return true;
+      return { featured: true, count: featuredDocs.length + 1 };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `cases/${id}`);
     }

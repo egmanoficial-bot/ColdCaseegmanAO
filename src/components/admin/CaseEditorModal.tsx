@@ -1607,8 +1607,8 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
               <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-mono text-[#F2EFE9] font-bold">Definir como Destaque Principal da Home</div>
-                  <div className="text-[11px] font-mono text-stone-400">Exibe este caso na abertura editorial da página inicial</div>
+                  <div className="text-xs font-mono text-[#F2EFE9] font-bold">Incluir nos Destaques da Página Inicial (até 3)</div>
+                  <div className="text-[11px] font-mono text-stone-400">Exibe este caso no carrossel de destaques da página inicial</div>
                 </div>
                 <input
                   type="checkbox"

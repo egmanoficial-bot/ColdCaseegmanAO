@@ -143,13 +143,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [cases, selectedStatusFilter, searchQuery]);
 
+  const featuredRankMap = useMemo(() => {
+    const map = new Map<string, number>();
+    let rank = 1;
+    cases.forEach((c) => {
+      if (c.featured && rank <= 3) {
+        map.set(c.id, rank++);
+      }
+    });
+    return map;
+  }, [cases]);
+
   const handleStatusChange = async (id: string, newStatus: PublicationStatus) => {
     await caseStorage.setCaseStatus(id, newStatus);
     onCasesUpdated();
   };
 
   const handleToggleFeatured = async (id: string) => {
-    await caseStorage.setFeaturedCase(id);
+    const res = await caseStorage.setFeaturedCase(id);
+    if (res.limitReached) {
+      onNotify?.('Já existem 3 casos em destaque (máximo permitido). Remova um antes de adicionar outro.');
+      return;
+    }
+    onNotify?.(
+      res.featured
+        ? `Caso adicionado aos destaques (${res.count}/3).`
+        : 'Caso removido dos destaques da página inicial.'
+    );
     onCasesUpdated();
   };
 
@@ -509,7 +529,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               )}
                               {c.featured && (
                                 <span className="absolute top-1.5 left-1.5 rounded bg-red-600 text-white text-[9px] font-bold px-1.5 py-0.5 uppercase font-mono shadow">
-                                  Destaque
+                                  Destaque #{featuredRankMap.get(c.id) || '·'}
                                 </span>
                               )}
                             </div>
@@ -610,8 +630,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               onClick={() => handleToggleFeatured(c.id)}
                               type="button"
-                              title={c.featured ? 'Caso principal em destaque' : 'Definir como destaque principal'}
-                              aria-label={c.featured ? 'Caso principal em destaque' : 'Definir como destaque principal'}
+                              title={
+                                c.featured
+                                  ? `Remover dos destaques (Destaque #${featuredRankMap.get(c.id) || ''})`
+                                  : 'Adicionar aos destaques da página inicial (até 3)'
+                              }
+                              aria-label={
+                                c.featured
+                                  ? 'Remover dos destaques'
+                                  : 'Adicionar aos destaques da página inicial'
+                              }
                               className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                                 c.featured
                                   ? 'bg-red-950/60 border-red-600 text-red-400'

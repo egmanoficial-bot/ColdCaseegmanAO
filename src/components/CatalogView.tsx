@@ -22,7 +22,7 @@ import {
 import { useVisitorMarks } from '../services/visitorProgress';
 import { CaseFolderCard } from './CaseFolderCard';
 
-const HERO_DETECTIVE_BOARD_IMG = '/assets/aistudio/hero_detective_board.jpg';
+const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 const PAGE_SIZE = 6;
 
 interface DropdownOption {
@@ -473,17 +473,17 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
       <section className="relative z-20 border-b border-stone-800/80 bg-[#070709]">
         <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
           <img
-            src={HERO_DETECTIVE_BOARD_IMG}
+            src={ARCHIVE_DRAWER_IMG}
             alt=""
             aria-hidden="true"
             decoding="async"
-            className="w-full h-full object-cover object-[78%_28%] opacity-50 sm:opacity-70"
+            className="w-full h-full object-cover object-right opacity-65 sm:opacity-80"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#070709] via-[#070709]/85 to-[#070709]/25" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080B] via-[#08080B]/35 to-[#070709]/65" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-10 sm:pt-14 pb-6 sm:pb-7 space-y-7">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-14 sm:pt-20 lg:pt-24 pb-9 sm:pb-12 space-y-9">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
             <div className="flex items-start gap-4 sm:gap-5 max-w-2xl">
               <div className="shrink-0 pt-1">
@@ -497,8 +497,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                   ARQUIV<span className="text-red-500">OS</span>
                 </h1>
                 <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-                  Explore todos os casos disponíveis e escolha o seu desafio. Cada caso é uma{' '}
-                  <span className="text-red-400 font-semibold">história real</span> à espera de ser resolvida.
+                  Nem todos os mistérios foram resolvidos. Explore os nossos arquivos, examine as evidências e descubra a verdade por trás de cada caso.
                 </p>
               </div>
             </div>
@@ -506,7 +505,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
             {/* Frase de Destaque à Direita */}
             <div className="lg:text-right shrink-0">
               <p className="text-lg sm:text-xl font-cinzel font-bold text-[#F2EFE9] tracking-tight">
-                Pense. Investigue.{' '}
+                Investigue, Descubra,{' '}
                 <span className="relative inline-block text-red-500 italic font-black">
                   Resolva.
                   <svg

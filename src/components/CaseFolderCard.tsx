@@ -3,8 +3,7 @@ import { ColdCaseItem } from '../types/case';
 import {
   ArrowRight,
   MapPin,
-  Calendar,
-  User,
+  BarChart3,
   Skull,
   Search,
   Landmark,
@@ -67,72 +66,113 @@ function getCategoryStyle(category: string): {
   };
 }
 
-function formatVictimAge(age?: number): string | null {
-  if (typeof age !== 'number' || Number.isNaN(age) || age <= 0) return null;
-  return `${age} anos`;
-}
-
 export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
   caseItem,
   onSelect,
   mark = null,
-  onToggleMark
+  onToggleMark,
+  stampLabel = 'CONFIDENCIAL'
 }) => {
   const categoryVisual = getCategoryStyle(caseItem.category);
   const CategoryIcon = categoryVisual.icon;
-  const victimAgeLabel = formatVictimAge(caseItem.victim?.age);
   const locationLabel = caseItem.location || caseItem.countryRegion || 'Angola';
-  const dateLabel = caseItem.crimeDate?.trim() || caseItem.estimatedDuration;
-
-  const formattedCaseNumber = caseItem.caseNumber?.trim().toLowerCase().startsWith('processo')
-    ? caseItem.caseNumber
-    : `Processo ${caseItem.caseNumber}`;
+  const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
+  const regionHeaderLabel = isAngola
+    ? 'EDIÇÃO NACIONAL · ANGOLA'
+    : (caseItem.countryRegion || 'INTERNACIONAL').toUpperCase();
 
   return (
     <article
       onClick={() => onSelect(caseItem.id)}
       className="group cursor-pointer flex flex-col justify-between rounded-xl bg-[#111216] border border-stone-800/90 hover:border-red-600/70 transition-all duration-200 hover:-translate-y-0.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] overflow-hidden"
     >
-      {/* Topo: Fotografia horizontal grande + Etiqueta de categoria + Número do processo */}
+      {/* Topo em formato de Pasta Física Manila com separador, fotografia agrafada e carimbo */}
       <div>
-        <div className="relative aspect-[16/9] w-full bg-[#090A0D] overflow-hidden">
-          {caseItem.coverImage ? (
-            <SafeImage
-              src={caseItem.coverImage}
-              alt={caseItem.title}
-              fallbackLabel={caseItem.caseNumber}
-              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#14151B] to-[#090A0D]">
-              <span className="text-xs font-mono font-bold text-red-400">
-                {caseItem.caseNumber}
-              </span>
-              <span className="text-[11px] font-mono text-stone-500 mt-1">
-                Arquivo Visual do Processo
-              </span>
+        <div className="px-3.5 pt-3.5 pb-1 bg-[#0B0C10]">
+          {/* Aba da pasta + região */}
+          <div className="flex items-end justify-between gap-2">
+            <div className="inline-flex items-center px-3 py-1 rounded-t-md manila-paper-surface border-t border-x border-[#8E6F42]/80 text-[#1F150B] font-mono text-[11px] font-black tracking-wider uppercase shadow-sm">
+              {caseItem.caseNumber}
             </div>
-          )}
-
-          {/* Scrim escuro subtil para leitura dos selos superiores e transição */}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#111216] via-black/10 to-black/50 pointer-events-none" />
-
-          {/* Etiqueta da Categoria do Crime */}
-          <div
-            className={`absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold backdrop-blur-sm shadow-sm ${categoryVisual.badgeBg}`}
-          >
-            <CategoryIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>{caseItem.category}</span>
+            <span
+              className={`pb-1 text-[10px] font-mono font-bold tracking-wider uppercase truncate ${
+                isAngola ? 'text-emerald-400' : 'text-stone-400'
+              }`}
+            >
+              {regionHeaderLabel}
+            </span>
           </div>
 
-          {/* Número de Identificação do Processo */}
-          <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-sm border border-white/10 text-[11px] font-mono font-semibold text-stone-100 tabular-nums">
-            {formattedCaseNumber}
+          {/* Corpo da pasta manila */}
+          <div className="relative manila-paper-surface rounded-b-lg rounded-tr-lg border border-[#8E6F42]/90 p-3 shadow-[inset_0_1px_0_rgba(255,245,220,0.35),0_8px_18px_rgba(0,0,0,0.5)]">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono font-semibold shadow-sm ${categoryVisual.badgeBg}`}
+              >
+                <CategoryIcon className="w-3 h-3 shrink-0" />
+                <span>{caseItem.category}</span>
+              </div>
+
+              <span className="text-[10px] font-courier font-bold text-[#352310]/85 uppercase tracking-wider truncate">
+                {caseItem.estimatedDuration}
+              </span>
+            </div>
+
+            {/* Fotografia de capa presa à pasta com clipe metálico */}
+            <div className="relative">
+              <div className="relative aspect-[16/10] w-full bg-[#090A0D] border-2 border-[#EFE8D6] shadow-[0_6px_16px_rgba(0,0,0,0.45)] overflow-hidden transform -rotate-[0.6deg] group-hover:rotate-0 transition-transform duration-300">
+                {caseItem.coverImage ? (
+                  <SafeImage
+                    src={caseItem.coverImage}
+                    alt={caseItem.title}
+                    fallbackLabel={caseItem.caseNumber}
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#14151B] to-[#090A0D]">
+                    <span className="text-xs font-mono font-bold text-red-400">
+                      {caseItem.caseNumber}
+                    </span>
+                    <span className="text-[11px] font-mono text-stone-500 mt-1">
+                      Arquivo Visual do Processo
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Clipe metálico no canto superior esquerdo */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 28 52"
+                className="w-5 h-10 absolute -top-3 left-2.5 z-10 text-stone-300 drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] pointer-events-none"
+                fill="none"
+              >
+                <path
+                  d="M9 14V37C9 42.5 13 46.5 18.5 46.5C24 46.5 26 42.5 26 37V11.5C26 5.5 21.5 1.5 15.5 1.5C9.5 1.5 5 5.5 5 11.5V35.5C5 39 7.5 41.5 11 41.5C14.5 41.5 17 39 17 35.5V15"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+
+              {/* Carimbo CONFIDENCIAL */}
+              <div
+                aria-hidden="true"
+                className="rubber-stamp-red absolute -bottom-1.5 right-1.5 z-10 px-2.5 py-0.5 bg-[#E7D4B5]/90 font-mono font-black text-[9px] tracking-[0.2em] uppercase -rotate-6 pointer-events-none"
+              >
+                {stampLabel}
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Conteúdo Editorial do Cartão */}
-        <div className="px-5 pt-3.5 pb-4 space-y-2.5">
+        <div className="px-5 pt-4 pb-4 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-mono text-stone-400 min-w-0">
+            <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">{locationLabel}</span>
+          </div>
+
           <h3 className="text-lg sm:text-[1.2rem] font-cinzel font-bold text-[#F2EFE9] group-hover:text-red-400 transition-colors leading-snug line-clamp-1">
             {caseItem.title}
           </h3>
@@ -143,29 +183,15 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
         </div>
       </div>
 
-      {/* Rodapé do Cartão: Metadados, Preço em Vermelho, Botão "Ver Detalhes" e Registo Local */}
-      <div className="px-5 pb-5 pt-2.5 space-y-3.5 border-t border-stone-800/75">
+      {/* Rodapé do Cartão: Dificuldade, Duração Prevista, Preço (branco + Kz verde) e Ações */}
+      <div className="px-5 pb-5 pt-3 space-y-3.5 border-t border-stone-800/75">
         <div className="flex items-end justify-between gap-2 text-xs">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-stone-300 font-mono">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                <span className="truncate max-w-[115px]">{locationLabel}</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono">
+              <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                <span>{caseItem.difficulty}</span>
               </span>
-
-              {dateLabel && (
-                <span className="inline-flex items-center gap-1 text-stone-400 tabular-nums">
-                  <Calendar className="w-3.5 h-3.5 text-red-500/85 shrink-0" />
-                  <span className="truncate max-w-[95px]">{dateLabel}</span>
-                </span>
-              )}
-
-              {victimAgeLabel && (
-                <span className="inline-flex items-center gap-1 text-stone-400 tabular-nums">
-                  <User className="w-3.5 h-3.5 text-red-500/85 shrink-0" />
-                  <span>{victimAgeLabel}</span>
-                </span>
-              )}
             </div>
 
             <div>
@@ -178,8 +204,9 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
           </div>
 
           <div className="text-right shrink-0">
-            <span className="text-lg font-cinzel font-bold text-red-500 tabular-nums whitespace-nowrap">
-              {caseItem.priceKz.toLocaleString('pt-AO')} Kz
+            <span className="text-lg font-cinzel font-bold text-white tabular-nums whitespace-nowrap">
+              {caseItem.priceKz.toLocaleString('pt-AO')}{' '}
+              <span className="text-xs font-mono font-bold text-emerald-400">Kz</span>
             </span>
           </div>
         </div>
