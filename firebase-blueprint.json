@@ -14,11 +14,11 @@
           "enum": [
             "Homicídio",
             "Desaparecimento",
-            "Sobrenatural & Fantasmas",
             "Fraude & Roubo",
             "Conspiração",
             "Crime Passional",
-            "Oculto & Paranormal"
+            "Sequestro",
+            "Sobrenatural & Paranormal"
           ]
         },
         "status": {
@@ -241,15 +241,15 @@
     },
     "/ratings/{ratingId}": {
       "schema": { "$ref": "#/entities/Rating" },
-      "description": "Immutable purchase-verified ratings keyed by SHA-256 codeHash; strictly admin-readable and atomic single-use create-only when rules validate purchaseCodes"
+      "description": "Purchase-verified ratings keyed by SHA-256 codeHash; admin-readable and deletable; atomic single-use create-only when rules validate purchaseCodes"
     },
     "/caseRatingSummaries/{caseId}": {
       "schema": { "$ref": "#/entities/CaseRatingSummary" },
-      "description": "Public aggregated star rating averages and counts per case; updated strictly atomically alongside a valid /ratings/{codeHash} creation"
+      "description": "Public aggregated star rating averages and counts per case; updated atomically alongside /ratings/{codeHash} creation or recalculated/deleted by admin when ratings are removed"
     },
     "/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
-      "description": "Public case comments created by authenticated Google users and deletable by the author or verified admins"
+      "description": "Public case comments created by authenticated Google users, queryable per case publicly or globally by verified admins, and deletable by the author or verified admins"
     }
   }
 }

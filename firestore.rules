@@ -72,8 +72,8 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
         && data.subtitle is string && data.subtitle.size() <= 240
         && data.category in [
-          'Homicídio', 'Desaparecimento', 'Sobrenatural & Fantasmas',
-          'Fraude & Roubo', 'Conspiração', 'Crime Passional', 'Oculto & Paranormal'
+          'Homicídio', 'Desaparecimento', 'Fraude & Roubo',
+          'Conspiração', 'Crime Passional', 'Sequestro', 'Sobrenatural & Paranormal'
         ]
         && data.status in ['RASCUNHO', 'EM_REVISAO', 'PUBLICADO', 'ARQUIVADO']
         && data.featured is bool
@@ -295,7 +295,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['codeUsed', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(purchaseId);
     }
 
     // Unique Evaluation Code Registry keyed strictly by SHA-256 hash (zero plaintext codes)
@@ -310,7 +310,8 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.caseId == incoming().caseId
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.codeHash == codeHash
         && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidSha256(codeHash);
     }
 
     // Public Aggregated Case Rating Summaries (non-PII totals & averages updated atomically with /ratings/{lastRatingId})
@@ -320,31 +321,57 @@ service cloud.firestore {
       allow create: if isValidId(caseId)
         && isValidCaseRatingSummary(incoming(), caseId)
         && !exists(/databases/$(database)/documents/caseRatingSummaries/$(caseId))
-        && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
-        && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
-        && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
-        && incoming().ratingCount == 1
-        && incoming().ratingSum == getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
-        && incoming().ratingAverage == incoming().ratingSum
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && incoming().ratingCount == 1
+            && incoming().ratingSum == getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
+            && incoming().ratingAverage == incoming().ratingSum
+          ) || (
+            isAdmin()
+            && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && incoming().ratingCount >= 1
+            && incoming().ratingSum >= incoming().ratingCount
+            && incoming().ratingSum <= incoming().ratingCount * 5
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+          )
+        );
       allow update: if isValidId(caseId)
         && isValidCaseRatingSummary(incoming(), caseId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'ratingSum', 'ratingCount', 'ratingAverage', 'lastRatingId', 'updatedAt'
         ])
-        && incoming().lastRatingId != existing().lastRatingId
-        && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
-        && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
-        && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
-        && incoming().ratingCount == existing().ratingCount + 1
-        && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
-        && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
-        && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
-        && incoming().updatedAt == request.time;
-      allow delete: if false;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().lastRatingId != existing().lastRatingId
+            && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && incoming().ratingCount == existing().ratingCount + 1
+            && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+          ) || (
+            isAdmin()
+            && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && incoming().ratingCount >= 1
+            && incoming().ratingSum >= incoming().ratingCount
+            && incoming().ratingSum <= incoming().ratingCount * 5
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+          )
+        );
+      allow delete: if isAdmin() && isValidId(caseId);
     }
 
-    // Immutable Purchase-Verified Ratings keyed strictly by SHA-256 codeHash (admin read-only; atomic server-rule-validated create)
+    // Purchase-Verified Ratings keyed strictly by SHA-256 codeHash (admin read/delete; atomic single-use create)
     match /ratings/{ratingId} {
       allow get: if isAdmin() && isValidSha256(ratingId);
       allow list: if isAdmin();
@@ -361,13 +388,14 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId))
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.lastRatingId == ratingId
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.updatedAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidSha256(ratingId);
     }
 
     // Public Case Comments (created by verified Google users; deletable by author or admin; zero email/PII stored)
     match /comments/{commentId} {
       allow get: if isValidId(commentId) && resource.data.caseId is string;
-      allow list: if resource.data.caseId is string;
+      allow list: if isAdmin() || resource.data.caseId is string;
       allow create: if isVerifiedEmail()
         && isValidId(commentId)
         && isValidComment(incoming(), commentId)

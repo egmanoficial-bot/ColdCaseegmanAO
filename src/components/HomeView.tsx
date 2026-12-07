@@ -15,6 +15,7 @@ import { RatingBadge } from './StarRating';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
+import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
 
 const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
@@ -366,7 +367,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           <div className="flex items-start justify-between gap-4">
                             <div className="space-y-2.5 min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
-                                <span className="text-red-400 font-bold uppercase">{item.category}</span>
+                                <CategoryBadge category={item.category} size="xs" />
                                 <span aria-hidden="true">·</span>
                                 <span className="inline-flex items-center gap-1 text-stone-200">
                                   <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -410,10 +411,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-stone-800">
                           <div className="flex flex-wrap items-center gap-6 font-mono text-xs">
                             <div>
-                              <span className="text-stone-500 uppercase text-[10px] block">
+                              <span className="text-stone-500 uppercase text-[10px] block mb-1">
                                 Dificuldade
                               </span>
-                              <span className="text-[#F2EFE9] font-bold">{item.difficulty}</span>
+                              <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
                             </div>
                             <div>
                               <span className="text-stone-500 uppercase text-[10px] block">

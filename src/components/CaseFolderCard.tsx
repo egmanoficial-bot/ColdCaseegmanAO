@@ -3,19 +3,13 @@ import { ColdCaseItem } from '../types/case';
 import {
   ArrowRight,
   MapPin,
-  BarChart3,
-  Skull,
-  Search,
-  Landmark,
-  Flame,
-  Eye,
-  ShieldAlert,
   CheckCheck,
   Bookmark
 } from 'lucide-react';
 import { SafeImage } from './SafeImage';
 import { CaseVisitorMark } from '../services/visitorProgress';
 import { RatingBadge } from './StarRating';
+import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 
 interface CaseFolderCardProps {
   caseItem: ColdCaseItem;
@@ -25,47 +19,6 @@ interface CaseFolderCardProps {
   stampLabel?: string;
 }
 
-function getCategoryStyle(category: string): {
-  icon: React.ComponentType<{ className?: string }>;
-  badgeBg: string;
-} {
-  const norm = (category || '').toLowerCase();
-  if (norm.includes('homicídio') || norm.includes('homicidio')) {
-    return {
-      icon: Skull,
-      badgeBg: 'bg-red-800/95 border-red-600/80 text-white'
-    };
-  }
-  if (norm.includes('desaparecimento')) {
-    return {
-      icon: Search,
-      badgeBg: 'bg-rose-950/95 border-rose-700/80 text-rose-100'
-    };
-  }
-  if (norm.includes('fraude') || norm.includes('roubo')) {
-    return {
-      icon: Landmark,
-      badgeBg: 'bg-zinc-900/95 border-red-700/70 text-red-100'
-    };
-  }
-  if (norm.includes('sobrenatural') || norm.includes('oculto')) {
-    return {
-      icon: Eye,
-      badgeBg: 'bg-stone-900/95 border-red-800/70 text-red-200'
-    };
-  }
-  if (norm.includes('conspiração') || norm.includes('conspiracao')) {
-    return {
-      icon: ShieldAlert,
-      badgeBg: 'bg-neutral-900/95 border-stone-600/80 text-stone-100'
-    };
-  }
-  return {
-    icon: Flame,
-    badgeBg: 'bg-red-900/95 border-red-700/80 text-white'
-  };
-}
-
 export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
   caseItem,
   onSelect,
@@ -73,8 +26,6 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
   onToggleMark,
   stampLabel = 'CONFIDENCIAL'
 }) => {
-  const categoryVisual = getCategoryStyle(caseItem.category);
-  const CategoryIcon = categoryVisual.icon;
   const locationLabel = caseItem.location || caseItem.countryRegion || 'Angola';
   const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
   const regionHeaderLabel = isAngola
@@ -106,12 +57,7 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
           {/* Corpo da pasta manila */}
           <div className="relative manila-paper-surface rounded-b-lg rounded-tr-lg border border-[#8E6F42]/90 p-3 shadow-[inset_0_1px_0_rgba(255,245,220,0.35),0_8px_18px_rgba(0,0,0,0.5)]">
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <div
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono font-semibold shadow-sm ${categoryVisual.badgeBg}`}
-              >
-                <CategoryIcon className="w-3 h-3 shrink-0" />
-                <span>{caseItem.category}</span>
-              </div>
+              <CategoryBadge category={caseItem.category} size="xs" />
 
               <span className="text-[10px] font-courier font-bold text-[#352310]/85 uppercase tracking-wider truncate">
                 {caseItem.estimatedDuration}
@@ -187,11 +133,8 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
       <div className="px-5 pb-5 pt-3 space-y-3.5 border-t border-stone-800/75">
         <div className="flex items-end justify-between gap-2 text-xs">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono">
-              <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
-                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-                <span>{caseItem.difficulty}</span>
-              </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <DifficultyPlate difficulty={caseItem.difficulty} size="xs" showLevelBars />
             </div>
 
             <div>

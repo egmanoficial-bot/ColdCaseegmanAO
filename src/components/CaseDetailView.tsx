@@ -26,6 +26,7 @@ import { CaseCommentsSection } from './CaseCommentsSection';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
+import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -36,21 +37,6 @@ interface CaseDetailViewProps {
 }
 
 type DetailTab = 'descricao' | 'evidencias' | 'pistas' | 'instrucoes';
-
-function getDifficultyBars(difficulty: string): {
-  level: 1 | 2 | 3;
-  textClass: string;
-  barClass: string;
-} {
-  const norm = (difficulty || '').toLowerCase();
-  if (norm.includes('fácil') || norm.includes('facil')) {
-    return { level: 1, textClass: 'text-emerald-400', barClass: 'bg-emerald-500' };
-  }
-  if (norm.includes('difícil') || norm.includes('dificil') || norm.includes('pericial')) {
-    return { level: 3, textClass: 'text-red-400', barClass: 'bg-red-500' };
-  }
-  return { level: 2, textClass: 'text-amber-300', barClass: 'bg-amber-400' };
-}
 
 export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   caseItem,
@@ -117,7 +103,6 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   };
 
   const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
-  const diff = getDifficultyBars(caseItem.difficulty);
 
   const docsToRender: InvestigationDocument[] =
     caseItem.investigationDocs && caseItem.investigationDocs.length > 0
@@ -220,9 +205,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               <span className="inline-block bg-red-700 text-white font-mono text-xs font-black tracking-widest px-3 py-1 tabular-nums">
                 {caseItem.caseNumber}
               </span>
-              <span className="text-xs font-mono uppercase tracking-wider text-stone-300">
-                {caseItem.category}
-              </span>
+              <CategoryBadge category={caseItem.category} size="sm" />
               {isAngola && (
                 <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">
                   · Edição Angola
@@ -245,17 +228,12 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
 
         {/* Faixa de 3 Colunas: Dificuldade · Local · Preço */}
         <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-800/90 bg-[#0D0D11] border-t border-stone-800/90">
-          <div className="px-6 py-4 flex items-center justify-between sm:block space-y-1">
+          <div className="px-6 py-4 flex items-center justify-between sm:block space-y-1.5">
             <dt className="text-[11px] font-mono uppercase tracking-wider text-stone-500">
               Dificuldade
             </dt>
             <dd className="flex items-center gap-2.5 font-mono text-sm">
-              <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
-                <span className={`w-1 h-2 ${diff.level >= 1 ? diff.barClass : 'bg-stone-700'}`} />
-                <span className={`w-1 h-2.5 ${diff.level >= 2 ? diff.barClass : 'bg-stone-700'}`} />
-                <span className={`w-1 h-3.5 ${diff.level >= 3 ? diff.barClass : 'bg-stone-700'}`} />
-              </span>
-              <span className={`font-bold ${diff.textClass}`}>{caseItem.difficulty}</span>
+              <DifficultyPlate difficulty={caseItem.difficulty} size="md" showLevelBars />
               <span className="text-xs text-stone-400 hidden lg:inline">
                 ({caseItem.estimatedDuration})
               </span>

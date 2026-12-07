@@ -1,13 +1,20 @@
 import {
   collection,
+  doc,
+  getDoc,
   getDocs,
   onSnapshot,
   orderBy,
   query,
-  Timestamp
+  serverTimestamp,
+  Timestamp,
+  where,
+  writeBatch,
+  WriteBatch
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
+import { caseStorage } from './caseStorage';
 import { AdminRatingRecord } from '../types/case';
 
 function toIsoString(val: unknown, fallback = new Date().toISOString()): string {
@@ -24,11 +31,12 @@ function toIsoString(val: unknown, fallback = new Date().toISOString()): string 
 }
 
 /**
- * Admin-only read service for purchase-verified ratings stored in Firestore (/ratings).
- * Strips any underlying hash/purchase metadata and never handles plaintext evaluation codes.
+ * Admin-only service for purchase-verified ratings stored in Firestore (/ratings).
+ * Strips any underlying hash/purchase metadata from UI records and never handles plaintext evaluation codes.
  */
 class RatingStorageService {
   private ratings: AdminRatingRecord[] = [];
+  private recordIdToMeta = new Map<string, { docId: string; caseId: string }>();
   private usedCodeHashes = new Set<string>();
   private subscribers: (() => void)[] = [];
   private unsubSnapshot: (() => void) | null = null;
@@ -45,15 +53,24 @@ class RatingStorageService {
   }
 
   private mapDocToAdminRating(docId: string, data: Record<string, unknown>): AdminRatingRecord {
+    const uiId = `rat_${docId.slice(0, 12)}`;
+    const caseId = String(data.caseId || '');
+    this.recordIdToMeta.set(uiId, { docId, caseId });
     return {
-      // Use deterministic non-reversible UI key prefix; never expose codeHash or purchaseId
-      id: `rat_${docId.slice(0, 10)}`,
-      caseId: String(data.caseId || ''),
+      // Use deterministic non-reversible UI key prefix; never expose full codeHash or purchaseId
+      id: uiId,
+      caseId,
       caseNumber: String(data.caseNumber || ''),
       caseTitle: String(data.caseTitle || ''),
       rating: typeof data.rating === 'number' ? data.rating : 0,
       createdAt: toIsoString(data.createdAt)
     };
+  }
+
+  private applySnapshotDocs(docs: Array<{ id: string; data: () => Record<string, unknown> }>) {
+    this.recordIdToMeta.clear();
+    this.usedCodeHashes = new Set(docs.map((d) => d.id));
+    this.ratings = docs.map((d) => this.mapDocToAdminRating(d.id, d.data()));
   }
 
   private startAdminListener(): void {
@@ -67,10 +84,7 @@ class RatingStorageService {
       q,
       (snapshot) => {
         this.permissionError = null;
-        this.usedCodeHashes = new Set(snapshot.docs.map((d) => d.id));
-        this.ratings = snapshot.docs.map((d) =>
-          this.mapDocToAdminRating(d.id, d.data() as Record<string, unknown>)
-        );
+        this.applySnapshotDocs(snapshot.docs);
         this.notifySubscribers();
       },
       (error) => {
@@ -92,6 +106,7 @@ class RatingStorageService {
       this.unsubSnapshot = null;
     }
     this.ratings = [];
+    this.recordIdToMeta.clear();
     this.usedCodeHashes = new Set<string>();
     this.permissionError = null;
     this.notifySubscribers();
@@ -139,10 +154,7 @@ class RatingStorageService {
       const q = query(collection(db, 'ratings'), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       this.permissionError = null;
-      this.usedCodeHashes = new Set(snap.docs.map((d) => d.id));
-      this.ratings = snap.docs.map((d) =>
-        this.mapDocToAdminRating(d.id, d.data() as Record<string, unknown>)
-      );
+      this.applySnapshotDocs(snap.docs);
       this.notifySubscribers();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -153,6 +165,117 @@ class RatingStorageService {
         return;
       }
       handleFirestoreError(error, OperationType.LIST, 'ratings');
+    }
+  }
+
+  /**
+   * Queues rating deletion + exact caseRatingSummaries recalculation (or deletion when 0 remain)
+   * onto a Firestore WriteBatch so deletion & summary recalculation commit atomically.
+   */
+  public async prepareDeleteRatingOps(
+    batch: WriteBatch,
+    ratingDocId: string,
+    caseId: string
+  ): Promise<boolean> {
+    if (!ratingDocId || !caseId) return false;
+
+    const ratingRef = doc(db, 'ratings', ratingDocId);
+    const ratingSnap = await getDoc(ratingRef);
+    if (!ratingSnap.exists()) {
+      return false;
+    }
+
+    const summaryRef = doc(db, 'caseRatingSummaries', caseId);
+    const [caseRatingsSnap, summarySnap] = await Promise.all([
+      getDocs(query(collection(db, 'ratings'), where('caseId', '==', caseId))),
+      getDoc(summaryRef)
+    ]);
+
+    const remaining = caseRatingsSnap.docs
+      .filter((d) => d.id !== ratingDocId)
+      .sort((a, b) => {
+        const isoA = toIsoString(a.data()?.createdAt, '');
+        const isoB = toIsoString(b.data()?.createdAt, '');
+        return isoB.localeCompare(isoA);
+      });
+
+    batch.delete(ratingRef);
+
+    if (remaining.length === 0) {
+      if (summarySnap.exists()) {
+        batch.delete(summaryRef);
+      }
+      return true;
+    }
+
+    const ratingSum = remaining.reduce((acc, d) => {
+      const val = Number(d.data()?.rating || 0);
+      return acc + (Number.isFinite(val) ? val : 0);
+    }, 0);
+    const ratingCount = remaining.length;
+    const ratingAverage =
+      ratingCount === 1 ? ratingSum : Math.round((ratingSum / ratingCount) * 10) / 10;
+    const lastRatingId = remaining[0].id;
+
+    if (summarySnap.exists()) {
+      batch.update(summaryRef, {
+        ratingSum,
+        ratingCount,
+        ratingAverage,
+        lastRatingId,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      batch.set(summaryRef, {
+        caseId,
+        ratingSum,
+        ratingCount,
+        ratingAverage,
+        lastRatingId,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    return true;
+  }
+
+  public async deleteRating(
+    recordId: string
+  ): Promise<{ success: boolean; error?: string }> {
+    if (!authService.isAuthenticated()) {
+      return { success: false, error: 'Sessão de administrador necessária.' };
+    }
+
+    const meta = this.recordIdToMeta.get(recordId);
+    if (!meta) {
+      return { success: false, error: 'Avaliação não encontrada ou já eliminada.' };
+    }
+
+    try {
+      const batch = writeBatch(db);
+      const removed = await this.prepareDeleteRatingOps(batch, meta.docId, meta.caseId);
+      if (!removed) {
+        await Promise.all([this.refreshRatings(), caseStorage.refreshRatings()]);
+        return { success: false, error: 'Esta avaliação já não existe na base de dados.' };
+      }
+
+      await batch.commit();
+      await Promise.all([this.refreshRatings(), caseStorage.refreshRatings()]);
+      return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toLowerCase().includes('permission')) {
+        return {
+          success: false,
+          error:
+            'Permissão recusada ao eliminar avaliação: confirme se as regras actualizadas do Firestore foram publicadas.'
+        };
+      }
+      console.error('Erro ao eliminar avaliação:', error);
+      return {
+        success: false,
+        error: 'Não foi possível eliminar a avaliação e recalcular a média.'
+      };
     }
   }
 }

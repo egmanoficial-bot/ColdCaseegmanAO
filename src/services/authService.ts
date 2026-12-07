@@ -25,11 +25,11 @@ export class AuthService {
 
   constructor() {
     onAuthStateChanged(auth, async (fbUser) => {
-      this.authInitialized = true;
       if (!fbUser) {
         this.firebaseUser = null;
         this.currentUser = null;
         this.visitorUser = null;
+        this.authInitialized = true;
         this.notifyListeners();
         return;
       }
@@ -53,6 +53,7 @@ export class AuthService {
         this.firebaseUser = null;
         this.currentUser = null;
       }
+      this.authInitialized = true;
       this.notifyListeners();
     });
   }

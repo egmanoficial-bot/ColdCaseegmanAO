@@ -31,6 +31,7 @@ export const AdminCommentsSection: React.FC<AdminCommentsSectionProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
 
   const metrics = useMemo(() => {
     const commentedCaseIds = new Set(comments.map((c) => c.caseId));
@@ -240,11 +241,14 @@ export const AdminCommentsSection: React.FC<AdminCommentsSectionProps> = ({
 
                     <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
                       <span className="inline-flex items-center gap-2">
-                        {item.authorPhotoUrl ? (
+                        {item.authorPhotoUrl && !failedPhotoIds[item.id] ? (
                           <img
                             src={item.authorPhotoUrl}
                             alt={item.authorName}
                             referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedPhotoIds((prev) => ({ ...prev, [item.id]: true }))
+                            }
                             className="w-5 h-5 rounded-full object-cover border border-stone-700"
                           />
                         ) : (

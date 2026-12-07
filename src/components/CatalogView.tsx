@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { ColdCaseItem } from '../types/case';
+import { CASE_CATEGORIES, ColdCaseItem } from '../types/case';
 import {
   Search,
   FileSearch,
@@ -17,18 +17,41 @@ import {
   List,
   ShieldCheck,
   RotateCcw,
-  Check
+  Check,
+  Layers
 } from 'lucide-react';
 import { useVisitorMarks } from '../services/visitorProgress';
-import { CaseFolderCard } from './CaseFolderCard';
+import {
+  ARCHIVE_VIEW_MODES,
+  ArchiveViewMode,
+  ArchiveFolderGridView,
+  ArchiveCarouselView,
+  ArchiveHoverListView,
+  ArchiveModernGridView,
+  ArchiveMagazineGridView,
+  ArchiveImmersiveGridView,
+  ArchiveCompactListView
+} from './ArchiveViewModes';
+import { getCategoryStyle, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
-const PAGE_SIZE = 6;
+const VIEW_MODE_STORAGE_KEY = 'coldcase_archive_view_mode_v2';
+
+const DIFFICULTY_LEVEL_MAP: Record<string, 1 | 2 | 3> = {
+  'Fácil': 1,
+  'Intermédio': 2,
+  'Difícil': 3
+};
+
+function isValidArchiveViewMode(value: string | null): value is ArchiveViewMode {
+  return Boolean(value && ARCHIVE_VIEW_MODES.some((mode) => mode.id === value));
+}
 
 interface DropdownOption {
   value: string;
   label: string;
   count?: number;
+  colorDot?: string;
 }
 
 interface FilterDropdownProps {
@@ -90,7 +113,15 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         }`}
       >
         <span className="flex items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0">
-          <span className="text-stone-300 shrink-0 flex items-center">{icon}</span>
+          {currentOption?.colorDot ? (
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+              style={{ backgroundColor: currentOption.colorDot }}
+              aria-hidden="true"
+            />
+          ) : (
+            <span className="text-stone-300 shrink-0 flex items-center">{icon}</span>
+          )}
           <span className="truncate">{currentOption?.label}</span>
         </span>
         <ChevronDown
@@ -130,6 +161,13 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
                         isSelected ? 'text-red-500 opacity-100' : 'opacity-0'
                       }`}
                     />
+                    {opt.colorDot && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
+                        style={{ backgroundColor: opt.colorDot }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span className="truncate">{opt.label}</span>
                   </span>
                   {typeof opt.count === 'number' && (
@@ -147,15 +185,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
   );
 };
 
-const BASE_CATEGORIES = [
-  'Homicídio',
-  'Desaparecimento',
-  'Fraude & Roubo',
-  'Conspiração',
-  'Crime Passional',
-  'Sobrenatural & Fantasmas',
-  'Oculto & Paranormal'
-];
+const BASE_CATEGORIES: string[] = [...CASE_CATEGORIES];
 
 interface CatalogViewProps {
   cases: ColdCaseItem[];
@@ -179,14 +209,45 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all');
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
   const [selectedMarkFilter, setSelectedMarkFilter] = useState<'all' | 'unplayed' | 'wishlist' | 'played'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'oldest' | 'price-asc' | 'price-desc' | 'rating'>('recent');
+  const [viewMode, setViewMode] = useState<ArchiveViewMode>(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+      if (isValidArchiveViewMode(saved)) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'folder-grid';
+  });
   const [currentPage, setCurrentPage] = useState<number>(1);
   const gridTopRef = useRef<HTMLDivElement>(null);
+  const modeStripRef = useRef<HTMLDivElement>(null);
 
   const { marks, toggleMark, playedCount, wishlistCount } = useVisitorMarks();
+
+  const handleViewModeChange = (nextMode: ArchiveViewMode) => {
+    setViewMode(nextMode);
+    setCurrentPage(1);
+    try {
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
+
+  const scrollModeStrip = (direction: 'left' | 'right') => {
+    if (!modeStripRef.current) return;
+    modeStripRef.current.scrollBy({
+      left: direction === 'left' ? -240 : 240,
+      behavior: 'smooth'
+    });
+  };
 
   const publishedCases = useMemo(() => {
     return cases.filter((c) => c.status === 'PUBLICADO');
@@ -195,7 +256,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const availableCategories = useMemo(() => {
     const set = new Set<string>(BASE_CATEGORIES);
     publishedCases.forEach((c) => {
-      if (c.category) set.add(c.category);
+      if (c.category) set.add(normalizeCaseCategory(c.category));
     });
     return Array.from(set);
   }, [publishedCases]);
@@ -231,20 +292,31 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [publishedCases]);
 
-  const categoryOptions = useMemo<DropdownOption[]>(() => {
+  const compactCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     publishedCases.forEach((c) => {
-      if (c.category) counts.set(c.category, (counts.get(c.category) || 0) + 1);
+      const normCat = normalizeCaseCategory(c.category);
+      counts.set(normCat, (counts.get(normCat) || 0) + 1);
     });
+    return availableCategories.map((cat) => ({
+      value: cat,
+      label: cat,
+      count: counts.get(cat) || 0,
+      color: getCategoryStyle(cat).color
+    }));
+  }, [availableCategories, publishedCases]);
+
+  const categoryOptions = useMemo<DropdownOption[]>(() => {
     return [
       { value: 'all', label: 'Todos os Casos', count: publishedCases.length },
-      ...availableCategories.map((cat) => ({
-        value: cat,
-        label: cat,
-        count: counts.get(cat) || 0
+      ...compactCategoryOptions.map((item) => ({
+        value: item.value,
+        label: item.label,
+        count: item.count,
+        colorDot: item.color
       }))
     ];
-  }, [availableCategories, publishedCases]);
+  }, [compactCategoryOptions, publishedCases.length]);
 
   const regionOptions = useMemo<DropdownOption[]>(() => {
     return [
@@ -326,8 +398,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
           }
         }
 
-        if (selectedCategory !== 'all' && c.category !== selectedCategory) {
+        if (selectedCategory !== 'all' && normalizeCaseCategory(c.category) !== selectedCategory) {
           return false;
+        }
+
+        if (selectedDifficulty !== 'all') {
+          const targetLevel = DIFFICULTY_LEVEL_MAP[selectedDifficulty];
+          if (targetLevel && getDifficultyCardStyle(c.difficulty).level !== targetLevel) {
+            return false;
+          }
         }
 
         if (selectedDateFilter !== 'all') {
@@ -386,6 +465,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     publishedCases,
     searchQuery,
     selectedCategory,
+    selectedDifficulty,
     selectedRegion,
     selectedDateFilter,
     selectedMarkFilter,
@@ -415,10 +495,17 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     return filteredCases;
   }, [showDualSections, angolaCasesAll, internationalCasesAll, filteredCases]);
 
-  const totalPages = Math.max(1, Math.ceil(orderedCases.length / PAGE_SIZE));
+  const pageSize = useMemo(() => {
+    if (viewMode === 'carousel') return Math.max(1, orderedCases.length);
+    if (viewMode === 'magazine-grid' || viewMode === 'immersive-grid') return 8;
+    if (viewMode === 'compact-list') return 10;
+    return 6;
+  }, [viewMode, orderedCases.length]);
+
+  const totalPages = Math.max(1, Math.ceil(orderedCases.length / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
-  const startIndex = (safePage - 1) * PAGE_SIZE;
-  const paginatedCases = orderedCases.slice(startIndex, startIndex + PAGE_SIZE);
+  const startIndex = (safePage - 1) * pageSize;
+  const paginatedCases = orderedCases.slice(startIndex, startIndex + pageSize);
 
   const pageAngolaCases = useMemo(
     () => paginatedCases.filter((c) => (c.countryRegion || '').toLowerCase().includes('angola')),
@@ -432,6 +519,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedCategory !== 'all' ||
+    selectedDifficulty !== 'all' ||
     selectedRegion !== 'all' ||
     selectedDateFilter !== 'all' ||
     selectedMarkFilter !== 'all' ||
@@ -441,6 +529,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     setSearchInput('');
     setSearchQuery('');
     setSelectedCategory('all');
+    setSelectedDifficulty('all');
     setSelectedRegion('all');
     setSelectedDateFilter('all');
     setSelectedMarkFilter('all');
@@ -465,7 +554,50 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   )}`;
 
   const showingFrom = orderedCases.length === 0 ? 0 : startIndex + 1;
-  const showingTo = Math.min(startIndex + PAGE_SIZE, orderedCases.length);
+  const showingTo = Math.min(startIndex + pageSize, orderedCases.length);
+  const activeViewMeta =
+    ARCHIVE_VIEW_MODES.find((mode) => mode.id === viewMode) || ARCHIVE_VIEW_MODES[0];
+
+  const renderGridCases = (items: ColdCaseItem[]) => {
+    if (viewMode === 'folder-grid') {
+      return (
+        <ArchiveFolderGridView
+          cases={items}
+          onSelectCase={onSelectCase}
+          marks={marks}
+          onToggleMark={toggleMark}
+        />
+      );
+    }
+    if (viewMode === 'magazine-grid') {
+      return (
+        <ArchiveMagazineGridView
+          cases={items}
+          onSelectCase={onSelectCase}
+          marks={marks}
+          onToggleMark={toggleMark}
+        />
+      );
+    }
+    if (viewMode === 'immersive-grid') {
+      return (
+        <ArchiveImmersiveGridView
+          cases={items}
+          onSelectCase={onSelectCase}
+          marks={marks}
+          onToggleMark={toggleMark}
+        />
+      );
+    }
+    return (
+      <ArchiveModernGridView
+        cases={items}
+        onSelectCase={onSelectCase}
+        marks={marks}
+        onToggleMark={toggleMark}
+      />
+    );
+  };
 
   return (
     <div className="pb-16 bg-[#08080B]">
@@ -698,9 +830,134 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
           </span>
         </div>
 
-        {/* Grelha de Casos (3 colunas desktop) */}
+        {/* Barra Seletora de Modo de Visualização (7 Formatos com Barra de Rolagem Inferior) */}
+        <div className="rounded-xl bg-[#0D0E13] border border-stone-800/90 p-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-md bg-red-950/50 border border-red-700/40 flex items-center justify-center shrink-0">
+                <Layers className="w-3.5 h-3.5 text-red-500" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#F2EFE9]">
+                  Apresentação do Arquivo ({ARCHIVE_VIEW_MODES.length} Modos)
+                </p>
+                <p className="text-[11px] font-mono text-stone-400 truncate">
+                  {activeViewMeta.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono text-stone-400 tabular-nums">
+                {orderedCases.length} {orderedCases.length === 1 ? 'caso' : 'casos'}
+              </span>
+
+              <div className="hidden sm:inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => scrollModeStrip('left')}
+                  aria-label="Rolar opções de visualização para a esquerda"
+                  className="w-7 h-7 rounded-md bg-[#121319] hover:bg-[#191B24] border border-stone-800 hover:border-stone-600 text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollModeStrip('right')}
+                  aria-label="Rolar opções de visualização para a direita"
+                  className="w-7 h-7 rounded-md bg-[#121319] hover:bg-[#191B24] border border-stone-800 hover:border-stone-600 text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            ref={modeStripRef}
+            role="group"
+            aria-label="Escolher formato de apresentação dos casos"
+            className="flex items-center gap-2 overflow-x-auto pb-2.5 archive-mode-scrollbar"
+          >
+            {ARCHIVE_VIEW_MODES.map((mode, idx) => {
+              const Icon = mode.icon;
+              const isActive = viewMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={(e) => {
+                    handleViewModeChange(mode.id);
+                    e.currentTarget.scrollIntoView({
+                      behavior: 'smooth',
+                      inline: 'nearest',
+                      block: 'nearest'
+                    });
+                  }}
+                  aria-pressed={isActive}
+                  title={mode.description}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-red-700 border-red-500 text-white font-bold shadow-[0_4px_14px_rgba(185,28,28,0.32)]'
+                      : 'bg-[#121319] border-stone-800 text-stone-300 hover:text-white hover:border-stone-600'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
+                      isActive ? 'bg-black/25 text-white' : 'bg-[#090A0D] text-stone-400'
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{mode.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Apresentação Dinâmica dos Casos conforme Modo Selecionado */}
         {orderedCases.length > 0 ? (
-          showDualSections ? (
+          viewMode === 'carousel' ? (
+            <ArchiveCarouselView
+              cases={orderedCases}
+              onSelectCase={onSelectCase}
+              marks={marks}
+              onToggleMark={toggleMark}
+            />
+          ) : viewMode === 'hover-list' ? (
+            <ArchiveHoverListView
+              cases={paginatedCases}
+              onSelectCase={onSelectCase}
+              marks={marks}
+              onToggleMark={toggleMark}
+            />
+          ) : viewMode === 'compact-list' ? (
+            <ArchiveCompactListView
+              cases={paginatedCases}
+              onSelectCase={onSelectCase}
+              marks={marks}
+              onToggleMark={toggleMark}
+              allPublishedCount={publishedCases.length}
+              categoryFilterOptions={compactCategoryOptions}
+              selectedCategory={selectedCategory}
+              onSelectCategory={(cat) => {
+                setSelectedCategory(cat);
+                setCurrentPage(1);
+              }}
+              selectedDifficulty={selectedDifficulty}
+              onSelectDifficulty={(diff) => {
+                setSelectedDifficulty(diff);
+                setCurrentPage(1);
+              }}
+              onClearAdvancedFilters={() => {
+                setSelectedCategory('all');
+                setSelectedDifficulty('all');
+                setCurrentPage(1);
+              }}
+            />
+          ) : showDualSections ? (
             <div className="space-y-10">
               {pageAngolaCases.length > 0 && (
                 <section className="space-y-4">
@@ -716,17 +973,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {pageAngolaCases.map((c) => (
-                      <CaseFolderCard
-                        key={c.id}
-                        caseItem={c}
-                        onSelect={onSelectCase}
-                        mark={marks[c.id] || null}
-                        onToggleMark={toggleMark}
-                      />
-                    ))}
-                  </div>
+                  {renderGridCases(pageAngolaCases)}
                 </section>
               )}
 
@@ -744,51 +991,59 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {pageInternationalCases.map((c) => (
-                      <CaseFolderCard
-                        key={c.id}
-                        caseItem={c}
-                        onSelect={onSelectCase}
-                        mark={marks[c.id] || null}
-                        onToggleMark={toggleMark}
-                      />
-                    ))}
-                  </div>
+                  {renderGridCases(pageInternationalCases)}
                 </section>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {paginatedCases.map((c) => (
-                <CaseFolderCard
-                  key={c.id}
-                  caseItem={c}
-                  onSelect={onSelectCase}
-                  mark={marks[c.id] || null}
-                  onToggleMark={toggleMark}
-                />
-              ))}
-            </div>
+            renderGridCases(paginatedCases)
           )
         ) : (
-          <div className="rounded-xl border border-stone-800 bg-[#111216] p-12 text-center space-y-4">
-            <FileSearch className="w-9 h-9 text-red-500/80 mx-auto" />
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
-                Nenhum processo encontrado
-              </h2>
-              <p className="text-xs sm:text-sm font-mono text-stone-400 max-w-md mx-auto">
-                Nenhum inquérito corresponde aos critérios seleccionados. Ajuste a pesquisa, a categoria, a região ou a data.
-              </p>
+          <div className="space-y-4">
+            {viewMode === 'compact-list' && (
+              <ArchiveCompactListView
+                cases={[]}
+                onSelectCase={onSelectCase}
+                marks={marks}
+                onToggleMark={toggleMark}
+                allPublishedCount={publishedCases.length}
+                categoryFilterOptions={compactCategoryOptions}
+                selectedCategory={selectedCategory}
+                onSelectCategory={(cat) => {
+                  setSelectedCategory(cat);
+                  setCurrentPage(1);
+                }}
+                selectedDifficulty={selectedDifficulty}
+                onSelectDifficulty={(diff) => {
+                  setSelectedDifficulty(diff);
+                  setCurrentPage(1);
+                }}
+                onClearAdvancedFilters={() => {
+                  setSelectedCategory('all');
+                  setSelectedDifficulty('all');
+                  setCurrentPage(1);
+                }}
+              />
+            )}
+
+            <div className="rounded-xl border border-stone-800 bg-[#111216] p-12 text-center space-y-4">
+              <FileSearch className="w-9 h-9 text-red-500/80 mx-auto" />
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+                  Nenhum processo encontrado
+                </h2>
+                <p className="text-xs sm:text-sm font-mono text-stone-400 max-w-md mx-auto">
+                  Nenhum inquérito corresponde aos critérios seleccionados. Ajuste a pesquisa, a categoria, a dificuldade, a região ou a data.
+                </p>
+              </div>
+              <button
+                onClick={handleResetFilters}
+                type="button"
+                className="px-4 py-2 rounded-lg border border-red-600/80 text-red-400 hover:bg-red-700 hover:text-white text-xs font-mono font-bold uppercase transition-colors cursor-pointer"
+              >
+                Limpar Filtros
+              </button>
             </div>
-            <button
-              onClick={handleResetFilters}
-              type="button"
-              className="px-4 py-2 rounded-lg border border-red-600/80 text-red-400 hover:bg-red-700 hover:text-white text-xs font-mono font-bold uppercase transition-colors cursor-pointer"
-            >
-              Limpar Filtros
-            </button>
           </div>
         )}
 
@@ -799,50 +1054,59 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
               <div className="w-7 h-7 rounded-md bg-[#111216] border border-stone-800 flex items-center justify-center shrink-0">
                 <List className="w-3.5 h-3.5 text-stone-400" />
               </div>
-              <span>
-                Mostrando <strong className="text-[#F2EFE9]">{showingFrom} – {showingTo}</strong> de{' '}
-                <strong className="text-[#F2EFE9]">{orderedCases.length}</strong>{' '}
-                {orderedCases.length === 1 ? 'caso' : 'casos'}
-              </span>
+              {viewMode === 'carousel' ? (
+                <span>
+                  A apresentar <strong className="text-[#F2EFE9]">{orderedCases.length}</strong>{' '}
+                  {orderedCases.length === 1 ? 'caso no carrossel' : 'casos no carrossel'}
+                </span>
+              ) : (
+                <span>
+                  Mostrando <strong className="text-[#F2EFE9]">{showingFrom} – {showingTo}</strong> de{' '}
+                  <strong className="text-[#F2EFE9]">{orderedCases.length}</strong>{' '}
+                  {orderedCases.length === 1 ? 'caso' : 'casos'}
+                </span>
+              )}
             </div>
 
-            <nav aria-label="Paginação do arquivo" className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handlePageChange(safePage - 1)}
-                disabled={safePage <= 1}
-                aria-label="Página anterior"
-                className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+            {viewMode !== 'carousel' && (
+              <nav aria-label="Paginação do arquivo" className="flex items-center gap-1.5">
                 <button
-                  key={pageNum}
                   type="button"
-                  onClick={() => handlePageChange(pageNum)}
-                  aria-current={pageNum === safePage ? 'page' : undefined}
-                  className={`w-9 h-9 rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
-                    pageNum === safePage
-                      ? 'bg-red-700 border-red-600 text-white shadow-[0_4px_14px_rgba(185,28,28,0.35)]'
-                      : 'bg-[#111216] border-stone-800 text-stone-300 hover:border-stone-600 hover:text-white'
-                  }`}
+                  onClick={() => handlePageChange(safePage - 1)}
+                  disabled={safePage <= 1}
+                  aria-label="Página anterior"
+                  className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  {pageNum}
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-              ))}
 
-              <button
-                type="button"
-                onClick={() => handlePageChange(safePage + 1)}
-                disabled={safePage >= totalPages}
-                aria-label="Página seguinte"
-                className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </nav>
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => handlePageChange(pageNum)}
+                    aria-current={pageNum === safePage ? 'page' : undefined}
+                    className={`w-9 h-9 rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                      pageNum === safePage
+                        ? 'bg-red-700 border-red-600 text-white shadow-[0_4px_14px_rgba(185,28,28,0.35)]'
+                        : 'bg-[#111216] border-stone-800 text-stone-300 hover:border-stone-600 hover:text-white'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(safePage + 1)}
+                  disabled={safePage >= totalPages}
+                  aria-label="Página seguinte"
+                  className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </nav>
+            )}
 
             <a
               href={newCasesAlertUrl}

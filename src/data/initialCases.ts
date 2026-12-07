@@ -30,7 +30,7 @@ export const INITIAL_CASES: ColdCaseItem[] = [
       'Encontrado desacordado na biblioteca blindada após um apagão. O cofre foi violado sem uso de explosivos e o testamento milionário foi subtraído com uma chávena de chá com sedativo hospitalar.',
     fullDescription:
       'Durante uma violenta tempestade que provocou oscilações no fornecimento de energia, Arthur Montenegro foi encontrado estendido de bruços junto à secretária de mogno. A porta de segurança encontrava-se fechada por dentro. Atrás da tela renascentista, o cofre embutido na parede foi acionado com o código de 6 dígitos e a chave física original, sendo roubados todos os títulos executórios de dívidas e o novo testamento. Uma chávena de porcelana continha infusão de camomila com alta concentração de Midazolam de uso cirúrgico restrito.',
-    difficulty: 'Normal',
+    difficulty: 'Intermédio',
     estimatedDuration: '90 - 120 min',
     playerCount: '1 - 4 Jogadores (Casal ou Solo)',
     priceKz: 2500,
@@ -137,7 +137,7 @@ export const INITIAL_CASES: ColdCaseItem[] = [
     caseNumber: 'CASO #1309-P',
     title: 'O Poltergeist da Colina dos Corvos',
     subtitle: 'Fenómenos Paranormais ou Crime Premeditado?',
-    category: 'Sobrenatural & Fantasmas',
+    category: 'Sobrenatural & Paranormal',
     status: 'PUBLICADO',
     featured: false,
     coverImage: '/assets/aistudio/4f441a0d10fe97a36e660c3e1aabd714_d67b8812.jpg',

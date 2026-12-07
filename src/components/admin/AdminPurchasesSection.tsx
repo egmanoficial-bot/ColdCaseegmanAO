@@ -15,7 +15,8 @@ import {
   User,
   Calendar,
   Hash,
-  ChevronDown
+  ChevronDown,
+  Trash2
 } from 'lucide-react';
 
 interface AdminPurchasesSectionProps {
@@ -52,6 +53,8 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
   const [caseFilterId, setCaseFilterId] = useState<string>('TODOS');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedCaseId && orderedCases.length > 0) {
@@ -134,6 +137,28 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
       await purchaseStorage.refreshPurchases();
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleDeletePurchase = async (purchase: PurchaseRecord) => {
+    setDeletingId(purchase.id);
+    try {
+      const res = await purchaseStorage.deletePurchase(purchase);
+      if (res.success) {
+        if (latestCreated?.purchase.id === purchase.id) {
+          setLatestCreated(null);
+        }
+        onNotify(
+          res.ratingRemoved
+            ? `Código, ${purchase.amountPaidKz.toLocaleString('pt-AO')} Kz e avaliação associada eliminados! Média recalculada.`
+            : `Código e valor (${purchase.amountPaidKz.toLocaleString('pt-AO')} Kz) eliminados com sucesso.`
+        );
+      } else {
+        onNotify(res.error || 'Não foi possível eliminar o código e o registo de compra.');
+      }
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -663,6 +688,42 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                           <span>{isHashCopied ? 'Hash Copiado!' : 'Copiar SHA-256'}</span>
                         </button>
                       </>
+                    )}
+
+                    {confirmDeleteId === purchase.id ? (
+                      <div className="flex items-center gap-1.5 rounded-lg bg-red-950/75 border border-red-700 px-2.5 py-1.5 text-xs font-mono">
+                        <span className="text-red-200">
+                          {purchase.codeUsed || usedCodeHashes?.has(purchase.codeHash)
+                            ? 'Apagar código + Kz + avaliação?'
+                            : 'Apagar código + Kz?'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingId === purchase.id}
+                          onClick={() => handleDeletePurchase(purchase)}
+                          className="px-2.5 py-1 rounded bg-red-700 hover:bg-red-600 text-white font-bold cursor-pointer"
+                        >
+                          {deletingId === purchase.id ? '...' : 'Sim'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === purchase.id}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+                        >
+                          Não
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(purchase.id)}
+                        title="Eliminar código, valor em Kz e avaliação associada (se existir)"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A0A0E] hover:bg-red-950/60 text-stone-300 hover:text-red-300 border border-stone-800 hover:border-red-800 text-xs font-mono font-bold transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                        <span>Apagar</span>
+                      </button>
                     )}
                   </div>
                 </div>

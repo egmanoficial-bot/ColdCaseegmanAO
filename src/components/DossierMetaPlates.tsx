@@ -1,5 +1,6 @@
 import React from 'react';
 import { MapPin, Gauge } from 'lucide-react';
+import { getCategoryStyle, getDifficultyCardStyle } from '../utils/caseStyles';
 
 export function getDifficultyTheme(difficulty: string): {
   bg: string;
@@ -7,30 +8,65 @@ export function getDifficultyTheme(difficulty: string): {
   border: string;
   label: string;
 } {
-  const norm = (difficulty || '').toLowerCase();
-  if (norm.includes('fácil') || norm.includes('facil')) {
+  const style = getDifficultyCardStyle(difficulty);
+  if (style.level === 1) {
     return {
-      bg: 'bg-[#082B22]',
-      text: 'text-emerald-200',
-      border: 'border-emerald-600/80',
-      label: difficulty
+      bg: 'bg-[#15803D]',
+      text: 'text-white',
+      border: 'border-[#22C55E]',
+      label: style.label
     };
   }
-  if (norm.includes('difícil') || norm.includes('dificil') || norm.includes('pericial')) {
+  if (style.level === 3) {
     return {
-      bg: 'bg-[#3D0D14]',
-      text: 'text-red-100',
-      border: 'border-red-600/80',
-      label: difficulty
+      bg: 'bg-[#DC2626]',
+      text: 'text-white',
+      border: 'border-[#F87171]',
+      label: style.label
     };
   }
   return {
-    bg: 'bg-[#332107]',
-    text: 'text-amber-200',
-    border: 'border-amber-600/80',
-    label: difficulty
+    bg: 'bg-[#F59E0B]',
+    text: 'text-[#09090B]',
+    border: 'border-[#FBBF24]',
+    label: style.label
   };
 }
+
+interface CategoryBadgeProps {
+  category: string;
+  size?: 'xs' | 'sm' | 'md';
+  showIcon?: boolean;
+}
+
+export const CategoryBadge: React.FC<CategoryBadgeProps> = ({
+  category,
+  size = 'sm',
+  showIcon = true
+}) => {
+  const style = getCategoryStyle(category);
+  const Icon = style.icon;
+  const sizeClass =
+    size === 'xs'
+      ? 'px-2 py-0.5 text-[10px]'
+      : size === 'md'
+      ? 'px-3 py-1 text-xs'
+      : 'px-2.5 py-0.5 text-[11px]';
+
+  return (
+    <span
+      style={{
+        backgroundColor: style.color,
+        color: style.contrastText,
+        borderColor: 'rgba(255,255,255,0.2)'
+      }}
+      className={`inline-flex items-center gap-1.5 rounded border font-mono font-bold tracking-wide shadow-sm shrink-0 ${sizeClass}`}
+    >
+      {showIcon && <Icon className="w-3 h-3 shrink-0" />}
+      <span>{style.label}</span>
+    </span>
+  );
+};
 
 interface CaseNumberPlateProps {
   caseNumber: string;
@@ -54,22 +90,67 @@ export const CaseNumberPlate: React.FC<CaseNumberPlateProps> = ({
 
 interface DifficultyPlateProps {
   difficulty: string;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
+  showLevelBars?: boolean;
 }
 
 export const DifficultyPlate: React.FC<DifficultyPlateProps> = ({
   difficulty,
-  size = 'sm'
+  size = 'sm',
+  showLevelBars = false
 }) => {
-  const theme = getDifficultyTheme(difficulty);
+  const style = getDifficultyCardStyle(difficulty);
+  const sizeClass =
+    size === 'xs'
+      ? 'px-2 py-0.5 text-[10px]'
+      : size === 'md'
+      ? 'px-3 py-1.5 text-xs'
+      : 'px-2.5 py-1 text-[11px]';
+
   return (
     <span
-      className={`inline-flex items-center gap-1.5 ${theme.bg} ${theme.text} border ${theme.border} font-mono font-bold uppercase tracking-wider shrink-0 ${
-        size === 'md' ? 'px-3 py-1 text-xs' : 'px-2.5 py-0.5 text-[11px]'
-      }`}
+      style={{
+        backgroundColor: style.backgroundColor,
+        color: style.textColor,
+        borderColor: style.borderColor
+      }}
+      className={`inline-flex items-center gap-1.5 rounded-md border font-mono font-bold uppercase tracking-wider shrink-0 shadow-sm ${sizeClass}`}
     >
-      <Gauge className="w-3 h-3 shrink-0 opacity-90" />
-      <span>{theme.label}</span>
+      {showLevelBars ? (
+        <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+          <span
+            className="w-1 h-1.5 rounded-[1px]"
+            style={{
+              backgroundColor: style.level >= 1 ? style.textColor : 'rgba(255,255,255,0.28)'
+            }}
+          />
+          <span
+            className="w-1 h-2.5 rounded-[1px]"
+            style={{
+              backgroundColor:
+                style.level >= 2
+                  ? style.textColor
+                  : style.textColor === '#09090B'
+                  ? 'rgba(9,9,11,0.22)'
+                  : 'rgba(255,255,255,0.28)'
+            }}
+          />
+          <span
+            className="w-1 h-3 rounded-[1px]"
+            style={{
+              backgroundColor:
+                style.level >= 3
+                  ? style.textColor
+                  : style.textColor === '#09090B'
+                  ? 'rgba(9,9,11,0.22)'
+                  : 'rgba(255,255,255,0.28)'
+            }}
+          />
+        </span>
+      ) : (
+        <Gauge className="w-3 h-3 shrink-0 opacity-90" />
+      )}
+      <span>{style.label}</span>
     </span>
   );
 };

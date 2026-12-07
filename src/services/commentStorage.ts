@@ -94,7 +94,12 @@ class CommentStorageService {
       (snapshot) => {
         onPermissionError?.(null);
         const list = snapshot.docs
-          .map((d) => this.mapDocToComment(d.id, d.data() as Record<string, unknown>))
+          .map((d) =>
+            this.mapDocToComment(
+              d.id,
+              d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>
+            )
+          )
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         onData(list);
       },
@@ -108,6 +113,9 @@ class CommentStorageService {
           return;
         }
         console.warn('Erro ao carregar comentários do caso:', msg);
+        onPermissionError?.(
+          'Não foi possível carregar os comentários deste caso. Verifique a sua ligação e recarregue a página.'
+        );
         onData([]);
       }
     );
@@ -233,7 +241,10 @@ class CommentStorageService {
       (snapshot) => {
         this.adminPermissionError = null;
         this.adminComments = snapshot.docs.map((d) =>
-          this.mapDocToComment(d.id, d.data() as Record<string, unknown>)
+          this.mapDocToComment(
+            d.id,
+            d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>
+          )
         );
         this.notifyAdminSubscribers();
       },
@@ -293,7 +304,10 @@ class CommentStorageService {
       const snap = await getDocs(q);
       this.adminPermissionError = null;
       this.adminComments = snap.docs.map((d) =>
-        this.mapDocToComment(d.id, d.data() as Record<string, unknown>)
+        this.mapDocToComment(
+          d.id,
+          d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>
+        )
       );
       this.notifyAdminSubscribers();
     } catch (error) {

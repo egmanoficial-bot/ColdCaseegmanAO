@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ColdCaseItem, PublicationStatus, CaseDifficulty, CaseCategory, PublicEvidenceImage } from '../../types/case';
+import { CASE_CATEGORIES, ColdCaseItem, PublicationStatus, CaseDifficulty, CaseCategory, PublicEvidenceImage } from '../../types/case';
 import {
   X,
   Save,
@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { caseStorage } from '../../services/caseStorage';
 import { SafeImage } from '../SafeImage';
+import { normalizeCaseCategory } from '../../utils/caseStyles';
+import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 
 function isTemporaryLocalUploadUrl(url?: string): boolean {
   return typeof url === 'string' && url.trim().startsWith('/uploads/');
@@ -113,7 +115,9 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
   const [title, setTitle] = useState(caseItemToEdit?.title || '');
   const [subtitle, setSubtitle] = useState(caseItemToEdit?.subtitle || '');
-  const [category, setCategory] = useState<CaseCategory>(caseItemToEdit?.category || 'Homicídio');
+  const [category, setCategory] = useState<CaseCategory>(() =>
+    normalizeCaseCategory(caseItemToEdit?.category)
+  );
 
   const [victimName, setVictimName] = useState(caseItemToEdit?.victim.name || '');
   const [victimAge, setVictimAge] = useState(caseItemToEdit?.victim.age || 40);
@@ -643,21 +647,22 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-3 space-y-1">
+                <div className="sm:col-span-3 space-y-1.5">
                   <label className="text-xs font-mono text-stone-300 block uppercase font-bold">Categoria</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as CaseCategory)}
                     className="w-full bg-[#0A0A0C] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600 cursor-pointer"
                   >
-                    <option value="Homicídio">Homicídio</option>
-                    <option value="Sobrenatural & Fantasmas">Sobrenatural & Fantasmas</option>
-                    <option value="Desaparecimento">Desaparecimento</option>
-                    <option value="Fraude & Roubo">Fraude & Roubo</option>
-                    <option value="Conspiração">Conspiração</option>
-                    <option value="Crime Passional">Crime Passional</option>
-                    <option value="Oculto & Paranormal">Oculto & Paranormal</option>
+                    {CASE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
+                  <div className="pt-0.5">
+                    <CategoryBadge category={category} size="xs" />
+                  </div>
                 </div>
               </div>
 
@@ -814,7 +819,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
               {/* Dificuldade, Duração e Preço */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-[#0A0A0C] border border-stone-800">
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
                     Dificuldade do Caso <span className="text-red-500">*</span>
                   </label>
@@ -823,10 +828,13 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                     onChange={(e) => setDifficulty(e.target.value as CaseDifficulty)}
                     className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600 cursor-pointer font-bold"
                   >
-                    <option value="Fácil">Fácil (Iniciante)</option>
-                    <option value="Intermédio">Intermédio (Normal)</option>
-                    <option value="Difícil">Difícil (Avançado)</option>
+                    <option value="Fácil">Fácil (Verde)</option>
+                    <option value="Intermédio">Intermédio (Amarelo Alaranjado)</option>
+                    <option value="Difícil">Difícil (Vermelho)</option>
                   </select>
+                  <div className="pt-0.5">
+                    <DifficultyPlate difficulty={difficulty} size="xs" showLevelBars />
+                  </div>
                 </div>
 
                 <div className="space-y-1">

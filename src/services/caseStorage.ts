@@ -17,12 +17,8 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
 import { INITIAL_CASES } from '../data/initialCases';
-import {
-  AdminUser,
-  ColdCaseItem,
-  ConfidentialVault,
-  PublicationStatus
-} from '../types/case';
+import { CASE_CATEGORIES, AdminUser, CaseDifficulty, ColdCaseItem, ConfidentialVault, PublicationStatus } from '../types/case';
+import { normalizeCaseCategory } from '../utils/caseStyles';
 
 export { INITIAL_CASES };
 
@@ -80,6 +76,16 @@ function normalizeImageUrl(url: unknown): string {
   return '';
 }
 
+function normalizeCaseDifficulty(raw: unknown): CaseDifficulty {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  const lower = val.toLowerCase();
+  if (lower === 'fácil' || lower === 'facil') return 'Fácil';
+  if (lower === 'difícil' || lower === 'dificil') return 'Difícil';
+  if (lower === 'pericial') return 'Pericial';
+  if (lower === 'normal' || lower === 'intermédio' || lower === 'intermedio') return 'Intermédio';
+  return 'Intermédio';
+}
+
 class CaseStorageService {
   private publicCases: ColdCaseItem[] = [];
   private adminCases: ColdCaseItem[] = [];
@@ -90,6 +96,7 @@ class CaseStorageService {
   private unsubAdminSnapshot: (() => void) | null = null;
   private unsubRatingSummarySnapshot: (() => void) | null = null;
   private seedingPromise: Promise<void> | null = null;
+  private hasMigratedLegacyCategories = false;
 
   constructor() {
     this.startPublicListener();
@@ -160,7 +167,7 @@ class CaseStorageService {
       caseNumber: String(data.caseNumber || 'CASO #0001'),
       title: String(data.title || 'Sem Título'),
       subtitle: String(data.subtitle || ''),
-      category: (data.category as ColdCaseItem['category']) || 'Homicídio',
+      category: normalizeCaseCategory(data.category),
       status: (data.status as PublicationStatus) || 'RASCUNHO',
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
@@ -176,7 +183,7 @@ class CaseStorageService {
       crimeDate: String(data.crimeDate || ''),
       shortSummary: String(data.shortSummary || ''),
       fullDescription: String(data.fullDescription || ''),
-      difficulty: (data.difficulty as ColdCaseItem['difficulty']) || 'Intermédio',
+      difficulty: normalizeCaseDifficulty(data.difficulty),
       estimatedDuration: String(data.estimatedDuration || '90 - 120 min'),
       playerCount: String(data.playerCount || '1 - 4 Jogadores'),
       priceKz: typeof data.priceKz === 'number' ? data.priceKz : 2500,
@@ -208,11 +215,10 @@ class CaseStorageService {
   private applyRatingsToCaseList(list: ColdCaseItem[]): ColdCaseItem[] {
     return list.map((c) => {
       const r = this.ratingsMap[c.id];
-      if (!r) return c;
       return {
         ...c,
-        ratingAverage: r.ratingAverage,
-        ratingCount: r.ratingCount
+        ratingAverage: r ? r.ratingAverage : 0,
+        ratingCount: r ? r.ratingCount : 0
       };
     });
   }
@@ -225,7 +231,7 @@ class CaseStorageService {
     this.unsubRatingSummarySnapshot = onSnapshot(
       q,
       (snapshot) => {
-        const nextMap: RatingSummaryMap = { ...this.ratingsMap };
+        const nextMap: RatingSummaryMap = {};
         for (const docSnap of snapshot.docs) {
           const data = docSnap.data() as Record<string, unknown>;
           const ratingCount = typeof data.ratingCount === 'number' ? data.ratingCount : 0;
@@ -250,7 +256,7 @@ class CaseStorageService {
     try {
       const q = query(collection(db, 'caseRatingSummaries'), where('ratingCount', '>=', 0));
       const snap = await getDocs(q);
-      const nextMap: RatingSummaryMap = { ...this.ratingsMap };
+      const nextMap: RatingSummaryMap = {};
       for (const docSnap of snap.docs) {
         const data = docSnap.data() as Record<string, unknown>;
         const ratingCount = typeof data.ratingCount === 'number' ? data.ratingCount : 0;
@@ -324,11 +330,47 @@ class CaseStorageService {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         this.adminCases = this.applyRatingsToCaseList(loaded);
         this.notifySubscribers();
+
+        if (!this.hasMigratedLegacyCategories) {
+          this.hasMigratedLegacyCategories = true;
+          void this.migrateLegacyCategoriesIfNeeded(snapshot.docs);
+        }
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'cases');
       }
     );
+  }
+
+  private async migrateLegacyCategoriesIfNeeded(
+    docs: Array<{ ref: ReturnType<typeof doc>; data: () => Record<string, unknown> }>
+  ): Promise<void> {
+    if (!authService.isAuthenticated()) return;
+    const legacyDocs = docs.filter((d) => {
+      const data = d.data();
+      const rawCat = typeof data.category === 'string' ? data.category : '';
+      const rawDiff = typeof data.difficulty === 'string' ? data.difficulty : '';
+      return (
+        !(CASE_CATEGORIES as readonly string[]).includes(rawCat) ||
+        rawDiff.toLowerCase() === 'normal'
+      );
+    });
+    if (legacyDocs.length === 0) return;
+
+    try {
+      const batch = writeBatch(db);
+      for (const docSnap of legacyDocs) {
+        const data = docSnap.data();
+        batch.update(docSnap.ref, {
+          category: normalizeCaseCategory(data.category),
+          difficulty: normalizeCaseDifficulty(data.difficulty),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+    } catch (err) {
+      console.warn('Aviso ao migrar categorias antigas:', err);
+    }
   }
 
   private async ensureInitialCasesSeeded(): Promise<void> {
@@ -596,10 +638,14 @@ class CaseStorageService {
     ratingAverage?: number,
     ratingCount?: number
   ) {
-    this.ratingsMap[caseId] = {
-      ratingAverage: ratingAverage ?? this.ratingsMap[caseId]?.ratingAverage ?? 0,
-      ratingCount: ratingCount ?? this.ratingsMap[caseId]?.ratingCount ?? 0
-    };
+    if (ratingCount === 0) {
+      delete this.ratingsMap[caseId];
+    } else {
+      this.ratingsMap[caseId] = {
+        ratingAverage: ratingAverage ?? this.ratingsMap[caseId]?.ratingAverage ?? 0,
+        ratingCount: ratingCount ?? this.ratingsMap[caseId]?.ratingCount ?? 0
+      };
+    }
     this.publicCases = this.applyRatingsToCaseList(this.publicCases);
     this.adminCases = this.applyRatingsToCaseList(this.adminCases);
     this.notifySubscribers();
@@ -627,7 +673,7 @@ class CaseStorageService {
       caseNumber: String(data.caseNumber || 'CASO #0001').slice(0, 40),
       title: String(data.title || 'Novo Inquérito').slice(0, 180),
       subtitle: String(data.subtitle || '').slice(0, 240),
-      category: data.category,
+      category: normalizeCaseCategory(data.category),
       status: data.status,
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
@@ -643,7 +689,7 @@ class CaseStorageService {
       crimeDate: String(data.crimeDate || '').slice(0, 120),
       shortSummary: String(data.shortSummary || '').slice(0, 1500),
       fullDescription: String(data.fullDescription || '').slice(0, 6000),
-      difficulty: data.difficulty,
+      difficulty: normalizeCaseDifficulty(data.difficulty),
       estimatedDuration: String(data.estimatedDuration || '90 - 120 min').slice(0, 80),
       playerCount: String(data.playerCount || '1 - 4 Jogadores').slice(0, 100),
       priceKz: Math.max(0, Math.min(10000000, Math.round(Number(data.priceKz) || 2500))),
@@ -785,8 +831,13 @@ class CaseStorageService {
   public async setCaseStatus(id: string, status: PublicationStatus): Promise<boolean> {
     if (!authService.isAuthenticated()) return false;
     try {
-      await updateDoc(doc(db, 'cases', id), {
+      const targetRef = doc(db, 'cases', id);
+      const snap = await getDoc(targetRef);
+      const rawData = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+      await updateDoc(targetRef, {
         status,
+        category: normalizeCaseCategory(rawData.category),
+        difficulty: normalizeCaseDifficulty(rawData.difficulty),
         updatedAt: serverTimestamp()
       });
       await this.refreshAdminCases();
@@ -828,13 +879,19 @@ class CaseStorageService {
         return { featured: false, count: 0 };
       }
 
-      const currentlyFeatured = Boolean(targetSnap.data()?.featured);
+      const rawData = targetSnap.data() as Record<string, unknown>;
+      const currentlyFeatured = Boolean(rawData.featured);
+      const normalizedPatch = {
+        category: normalizeCaseCategory(rawData.category),
+        difficulty: normalizeCaseDifficulty(rawData.difficulty)
+      };
       const allSnap = await getDocs(collection(db, 'cases'));
       const featuredDocs = allSnap.docs.filter((d) => Boolean(d.data()?.featured));
 
       if (currentlyFeatured) {
         await updateDoc(targetRef, {
           featured: false,
+          ...normalizedPatch,
           updatedAt: serverTimestamp()
         });
         await this.refreshAdminCases();
@@ -847,6 +904,7 @@ class CaseStorageService {
 
       await updateDoc(targetRef, {
         featured: true,
+        ...normalizedPatch,
         updatedAt: serverTimestamp()
       });
       await this.refreshAdminCases();

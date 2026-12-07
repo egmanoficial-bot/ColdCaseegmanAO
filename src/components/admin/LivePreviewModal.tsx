@@ -3,6 +3,7 @@ import { ColdCaseItem } from '../../types/case';
 import { X, Eye, ShieldAlert, MessageSquare, MapPin } from 'lucide-react';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
+import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 
 interface LivePreviewModalProps {
   caseItem: ColdCaseItem;
@@ -78,7 +79,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
                     {caseItem.countryRegion || 'Internacional'}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{caseItem.category}</span>
+                  <CategoryBadge category={caseItem.category} size="xs" />
                   <span aria-hidden="true">·</span>
                   <span className="text-stone-300">[{caseItem.status}]</span>
                 </div>
@@ -102,8 +103,8 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
 
                 <div className="grid grid-cols-3 gap-2 py-3 border-y border-stone-800 text-[11px] font-mono">
                   <div>
-                    <span className="text-stone-500 block">DIFICULDADE</span>
-                    <span className="text-[#F2EFE9] font-bold">{caseItem.difficulty}</span>
+                    <span className="text-stone-500 block mb-1">DIFICULDADE</span>
+                    <DifficultyPlate difficulty={caseItem.difficulty} size="xs" showLevelBars />
                   </div>
                   <div>
                     <span className="text-stone-500 block">DURAÇÃO</span>

@@ -2,14 +2,17 @@ export type PublicationStatus = 'RASCUNHO' | 'EM_REVISAO' | 'PUBLICADO' | 'ARQUI
 
 export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 'Pericial';
 
-export type CaseCategory =
-  | 'Homicídio'
-  | 'Desaparecimento'
-  | 'Sobrenatural & Fantasmas'
-  | 'Fraude & Roubo'
-  | 'Conspiração'
-  | 'Crime Passional'
-  | 'Oculto & Paranormal';
+export const CASE_CATEGORIES = [
+  'Homicídio',
+  'Desaparecimento',
+  'Fraude & Roubo',
+  'Conspiração',
+  'Crime Passional',
+  'Sequestro',
+  'Sobrenatural & Paranormal'
+] as const;
+
+export type CaseCategory = (typeof CASE_CATEGORIES)[number];
 
 export interface VictimProfile {
   name: string;

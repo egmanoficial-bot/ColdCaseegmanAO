@@ -16,6 +16,7 @@ import { AdminRatingsSection } from './AdminRatingsSection';
 import { AdminCommentsSection } from './AdminCommentsSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
+import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import {
   FolderPlus,
   Eye,
@@ -385,6 +386,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             cases={cases}
             ratings={ratings}
             permissionError={ratingPermissionError}
+            onNotify={(msg) => onNotify?.(msg)}
           />
         ) : activeTab === 'comments' ? (
           <AdminCommentsSection
@@ -542,9 +544,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   {c.countryRegion || 'Internacional'}
                                 </span>
                                 <span className="text-stone-600">·</span>
-                                <span className="text-red-400 font-semibold">{c.category}</span>
-                                <span className="text-stone-600">·</span>
-                                <span className="text-stone-300">{c.difficulty}</span>
+                                <CategoryBadge category={c.category} size="xs" />
+                                <DifficultyPlate difficulty={c.difficulty} size="xs" showLevelBars />
                               </div>
 
                               <h2 className="text-lg sm:text-xl font-cinzel font-bold text-[#F2EFE9] truncate">

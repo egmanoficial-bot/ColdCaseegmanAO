@@ -10,24 +10,29 @@ import {
   AlertTriangle,
   Calendar,
   Lock,
-  ChevronDown
+  ChevronDown,
+  Trash2
 } from 'lucide-react';
 
 interface AdminRatingsSectionProps {
   cases: ColdCaseItem[];
   ratings: AdminRatingRecord[];
   permissionError: string | null;
+  onNotify?: (message: string) => void;
 }
 
 export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
   cases,
   ratings,
-  permissionError
+  permissionError,
+  onNotify
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [caseFilterId, setCaseFilterId] = useState<string>('TODOS');
   const [starsFilter, setStarsFilter] = useState<string>('TODAS');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const metrics = useMemo(() => {
     const total = ratings.length;
@@ -70,6 +75,21 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
     }
   };
 
+  const handleDeleteRating = async (ratingId: string) => {
+    setDeletingId(ratingId);
+    try {
+      const res = await ratingStorage.deleteRating(ratingId);
+      if (res.success) {
+        onNotify?.('Avaliação eliminada! Média e total de avaliações actualizados de imediato.');
+      } else {
+        onNotify?.(res.error || 'Erro ao eliminar avaliação.');
+      }
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const formatDateTime = (iso: string) => {
     try {
       return new Intl.DateTimeFormat('pt-PT', {
@@ -106,17 +126,17 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
           </div>
           <div className="text-xs text-stone-300 leading-relaxed space-y-1">
             <div className="font-mono font-bold text-[#F2EFE9] uppercase tracking-wider">
-              Registo Imutável de Avaliações Verificadas
+              Gestão de Avaliações Verificadas
             </div>
             <p>
-              Cada avaliação apresentada foi submetida com um código único de compra validado no servidor. Códigos originais, hashes SHA-256 e dados pessoais nunca são exibidos ou alteráveis.
+              Cada avaliação apresentada foi submetida com um código único de compra validado no servidor. Ao eliminar uma avaliação, o registo é removido e a média de estrelas e o total do caso são actualizados de imediato.
             </p>
           </div>
         </div>
 
         <div className="inline-flex items-center gap-2 rounded-lg text-[11px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-800/70 px-3 py-2 shrink-0">
           <ShieldCheck className="w-4 h-4 shrink-0" />
-          <span>Somente Leitura</span>
+          <span>Controlo Admin</span>
         </div>
       </div>
 
@@ -269,6 +289,38 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
                     <Calendar className="w-3.5 h-3.5 text-stone-500" />
                     <span>{formatDateTime(item.createdAt)}</span>
                   </div>
+
+                  {confirmDeleteId === item.id ? (
+                    <div className="flex items-center gap-1.5 rounded-lg bg-red-950/75 border border-red-700 px-2.5 py-1.5 text-xs font-mono">
+                      <span className="text-red-200">Eliminar?</span>
+                      <button
+                        type="button"
+                        disabled={deletingId === item.id}
+                        onClick={() => handleDeleteRating(item.id)}
+                        className="px-2.5 py-1 rounded bg-red-700 hover:bg-red-600 text-white font-bold cursor-pointer"
+                      >
+                        {deletingId === item.id ? '...' : 'Sim'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === item.id}
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2.5 py-1 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+                      >
+                        Não
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                      title="Eliminar avaliação e recalcular média"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0A0A0E] hover:bg-red-950/60 text-stone-300 hover:text-red-300 border border-stone-800 hover:border-red-800 text-xs font-mono font-bold transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                      <span>Apagar</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

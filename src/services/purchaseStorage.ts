@@ -13,6 +13,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
 import { caseStorage } from './caseStorage';
+import { ratingStorage } from './ratingStorage';
 import { CreatedPurchaseResult, CreatePurchaseInput, PurchaseRecord } from '../types/case';
 
 function toIsoString(val: unknown, fallback = new Date().toISOString()): string {
@@ -292,6 +293,62 @@ class PurchaseStorageService {
     }
 
     handleFirestoreError(lastError, OperationType.CREATE, 'purchases');
+  }
+
+  public async deletePurchase(
+    purchase: PurchaseRecord
+  ): Promise<{ success: boolean; ratingRemoved: boolean; error?: string }> {
+    if (!authService.isAuthenticated()) {
+      return {
+        success: false,
+        ratingRemoved: false,
+        error: 'Sessão de administrador necessária para eliminar registos de compra.'
+      };
+    }
+
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'purchases', purchase.id));
+      if (purchase.codeHash) {
+        batch.delete(doc(db, 'purchaseCodes', purchase.codeHash));
+      }
+
+      let ratingRemoved = false;
+      if (purchase.codeHash && purchase.caseId) {
+        ratingRemoved = await ratingStorage.prepareDeleteRatingOps(
+          batch,
+          purchase.codeHash,
+          purchase.caseId
+        );
+      }
+
+      await batch.commit();
+      this.sessionGeneratedCodes.delete(purchase.id);
+
+      await Promise.all([
+        this.refreshPurchases(),
+        ratingStorage.refreshRatings(),
+        caseStorage.refreshRatings()
+      ]);
+
+      return { success: true, ratingRemoved };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toLowerCase().includes('permission')) {
+        return {
+          success: false,
+          ratingRemoved: false,
+          error:
+            'Permissão recusada ao eliminar o código/compra: confirme se as regras actualizadas do Firestore foram publicadas.'
+        };
+      }
+      console.error('Erro ao eliminar compra e código:', error);
+      return {
+        success: false,
+        ratingRemoved: false,
+        error: 'Não foi possível eliminar o registo da compra e o código.'
+      };
+    }
   }
 }
 

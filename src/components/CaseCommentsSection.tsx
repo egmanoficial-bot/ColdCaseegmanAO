@@ -27,6 +27,8 @@ export const CaseCommentsSection: React.FC<CaseCommentsSectionProps> = ({ caseIt
   const [draftText, setDraftText] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoadingComments, setIsLoadingComments] = useState(true);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -45,10 +47,17 @@ export const CaseCommentsSection: React.FC<CaseCommentsSectionProps> = ({ caseIt
   }, []);
 
   useEffect(() => {
+    setIsLoadingComments(true);
     const unsubComments = commentStorage.subscribeToCaseComments(
       caseItem.id,
-      (list) => setComments(list),
-      (msg) => setPermissionNotice(msg)
+      (list) => {
+        setComments(list);
+        setIsLoadingComments(false);
+      },
+      (msg) => {
+        setPermissionNotice(msg);
+        if (msg) setIsLoadingComments(false);
+      }
     );
     return () => {
       unsubComments();
@@ -204,11 +213,14 @@ export const CaseCommentsSection: React.FC<CaseCommentsSectionProps> = ({ caseIt
           <form onSubmit={handleSubmitComment} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 pb-3">
               <div className="flex items-center gap-2.5">
-                {visitorUser.photoUrl ? (
+                {visitorUser.photoUrl && !failedPhotoIds['visitor-self'] ? (
                   <img
                     src={visitorUser.photoUrl}
                     alt={visitorUser.name}
                     referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedPhotoIds((prev) => ({ ...prev, 'visitor-self': true }))
+                    }
                     className="w-7 h-7 object-cover border border-stone-700"
                   />
                 ) : (
@@ -276,7 +288,14 @@ export const CaseCommentsSection: React.FC<CaseCommentsSectionProps> = ({ caseIt
       </div>
 
       {/* Comments List */}
-      {comments.length === 0 ? (
+      {isLoadingComments ? (
+        <div className="border border-stone-800 bg-[#0B0B0E] p-8 text-center space-y-2">
+          <MessageSquareText className="w-7 h-7 text-stone-600 mx-auto animate-pulse" />
+          <p className="text-xs sm:text-sm font-mono text-stone-400">
+            A carregar comentários do processo...
+          </p>
+        </div>
+      ) : comments.length === 0 ? (
         <div className="border border-stone-800 bg-[#0B0B0E] p-8 text-center space-y-2">
           <MessageSquareText className="w-7 h-7 text-stone-600 mx-auto" />
           <p className="text-xs sm:text-sm font-mono text-stone-400">
@@ -294,11 +313,14 @@ export const CaseCommentsSection: React.FC<CaseCommentsSectionProps> = ({ caseIt
               <article key={comment.id} className="p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    {comment.authorPhotoUrl ? (
+                    {comment.authorPhotoUrl && !failedPhotoIds[comment.id] ? (
                       <img
                         src={comment.authorPhotoUrl}
                         alt={comment.authorName}
                         referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedPhotoIds((prev) => ({ ...prev, [comment.id]: true }))
+                        }
                         className="w-8 h-8 object-cover border border-stone-700 shrink-0"
                       />
                     ) : (
