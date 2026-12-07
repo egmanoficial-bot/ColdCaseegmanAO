@@ -14,7 +14,8 @@ import {
   PlusCircle,
   User,
   Calendar,
-  Hash
+  Hash,
+  ChevronDown
 } from 'lucide-react';
 
 interface AdminPurchasesSectionProps {
@@ -202,9 +203,9 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {permissionError && (
-        <div className="bg-amber-950/30 border border-amber-700/80 p-4 flex items-start gap-3 text-xs font-mono text-amber-200">
+        <div className="rounded-xl bg-amber-950/30 border border-amber-700/80 p-4 flex items-start gap-3 text-xs font-mono text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <div className="font-bold uppercase text-amber-300">
@@ -215,15 +216,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         </div>
       )}
 
-      {/* Register New Purchase Card */}
-      <section className="bg-[#111114] border border-stone-800 p-6 sm:p-7 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-800 pb-5">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-xs font-mono text-red-400 font-bold uppercase tracking-widest">
+      {/* Cartão Registar Nova Compra */}
+      <section className="rounded-xl bg-[#111216] border border-stone-800/90 p-6 sm:p-7 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-800/80 pb-5">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-red-500 font-bold uppercase tracking-widest">
               <Receipt className="w-3.5 h-3.5" />
               <span>Confirmação Manual via WhatsApp</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-cinzel font-bold text-[#F2EFE9]">
+            <h2 className="text-xl sm:text-2xl font-cinzel font-bold text-[#F2EFE9] uppercase">
               Registar Nova Compra & Gerar Código
             </h2>
             <p className="text-xs font-mono text-stone-400">
@@ -231,7 +232,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-800/70 px-3 py-2 shrink-0">
+          <div className="flex items-center gap-2 rounded-lg text-[11px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-800/70 px-3 py-2 shrink-0">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>Acesso Exclusivo Admin</span>
           </div>
@@ -242,24 +243,27 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
             <label htmlFor="purchase-case" className="block text-xs font-mono text-stone-300 uppercase tracking-wider">
               Caso Adquirido *
             </label>
-            <select
-              id="purchase-case"
-              value={selectedCaseId}
-              onChange={(e) => handleSelectCase(e.target.value)}
-              disabled={orderedCases.length === 0 || isSubmitting}
-              required
-              className="w-full bg-[#0A0A0C] border border-stone-700 px-3.5 py-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600 transition-colors"
-            >
-              {orderedCases.length === 0 ? (
-                <option value="">Nenhum caso disponível</option>
-              ) : (
-                orderedCases.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-[#0A0A0C] text-[#F2EFE9]">
-                    {c.caseNumber} — {c.title} ({c.priceKz.toLocaleString('pt-AO')} Kz)
-                  </option>
-                ))
-              )}
-            </select>
+            <div className="relative">
+              <select
+                id="purchase-case"
+                value={selectedCaseId}
+                onChange={(e) => handleSelectCase(e.target.value)}
+                disabled={orderedCases.length === 0 || isSubmitting}
+                required
+                className="appearance-none w-full bg-[#0A0A0E] border border-stone-700 rounded-lg pl-3.5 pr-9 py-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
+              >
+                {orderedCases.length === 0 ? (
+                  <option value="">Nenhum caso disponível</option>
+                ) : (
+                  orderedCases.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-[#0A0A0C] text-[#F2EFE9]">
+                      {c.caseNumber} — {c.title} ({c.priceKz.toLocaleString('pt-AO')} Kz)
+                    </option>
+                  ))
+                )}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
 
           <div className="md:col-span-4 space-y-1.5">
@@ -274,7 +278,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
               onChange={(e) => setCustomerName(e.target.value)}
               disabled={isSubmitting}
               placeholder="Nome ou número WhatsApp (opcional)"
-              className="w-full bg-[#0A0A0C] border border-stone-700 px-3.5 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
+              className="w-full bg-[#0A0A0E] border border-stone-700 rounded-lg px-3.5 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
             />
           </div>
 
@@ -292,7 +296,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
               onChange={(e) => setAmountPaidKz(e.target.value)}
               disabled={isSubmitting}
               required
-              className="w-full bg-[#0A0A0C] border border-stone-700 px-3.5 py-2.5 text-xs font-mono text-emerald-300 font-bold tabular-nums focus:outline-none focus:border-red-600 transition-colors"
+              className="w-full bg-[#0A0A0E] border border-stone-700 rounded-lg px-3.5 py-2.5 text-xs font-mono text-emerald-300 font-bold tabular-nums focus:outline-none focus:border-red-600 transition-colors"
             />
           </div>
 
@@ -307,7 +311,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
             <button
               type="submit"
               disabled={isSubmitting || orderedCases.length === 0}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-red-700 hover:bg-red-600 disabled:bg-stone-800 disabled:text-stone-500 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-red-700 hover:bg-red-600 disabled:bg-stone-800 disabled:text-stone-500 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0 shadow-[0_6px_18px_rgba(185,28,28,0.28)]"
             >
               <PlusCircle className="w-4 h-4" />
               <span>{isSubmitting ? 'A Gerar e Guardar...' : 'Registar Compra & Gerar Código'}</span>
@@ -316,15 +320,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         </form>
 
         {submitError && (
-          <div className="p-4 bg-red-950/40 border border-red-800 text-xs font-mono text-red-200 flex items-start gap-2.5">
+          <div className="rounded-lg p-4 bg-red-950/40 border border-red-800 text-xs font-mono text-red-200 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
             <span>{submitError}</span>
           </div>
         )}
 
-        {/* Latest Generated Code Spotlight */}
+        {/* Destaque do Último Código Gerado */}
         {latestCreated && (
-          <div className="bg-[#0A0A0C] border border-emerald-700/80 p-5 space-y-4">
+          <div className="rounded-xl bg-[#0A0A0E] border border-emerald-700/80 p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="text-[11px] font-mono uppercase tracking-widest text-emerald-400 font-bold">
@@ -360,7 +364,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                       'Código de avaliação copiado!'
                     )
                   }
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
                 >
                   {copiedId === `spot-${latestCreated.purchase.id}` ? (
                     <Check className="w-4 h-4" />
@@ -381,7 +385,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                       'Mensagem pronta com código copiada para colar no WhatsApp!'
                     )
                   }
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#111114] hover:bg-stone-800 text-stone-200 border border-stone-700 text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111216] hover:bg-stone-800 text-stone-200 border border-stone-700 text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
                 >
                   {copiedId === `msg-${latestCreated.purchase.id}` ? (
                     <Check className="w-4 h-4 text-emerald-400" />
@@ -397,15 +401,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
               </div>
             </div>
 
-            <div className="p-3.5 bg-[#111114] border border-stone-800 space-y-2">
+            <div className="rounded-lg p-3.5 bg-[#111216] border border-stone-800 space-y-2">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <KeyRound className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="font-mono text-base sm:text-lg font-bold tracking-widest text-amber-300 select-all">
+                  <KeyRound className="w-4 h-4 text-red-400 shrink-0" />
+                  <span className="font-mono text-base sm:text-lg font-bold tracking-widest text-red-300 select-all">
                     {latestCreated.evaluationCode}
                   </span>
                 </div>
-                <span className="text-[11px] font-mono text-amber-200/90">
+                <span className="text-[11px] font-mono text-stone-300">
                   Envie manualmente ao cliente com o PDF (não fica em texto simples na base de dados).
                 </span>
               </div>
@@ -421,9 +425,9 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         )}
       </section>
 
-      {/* Purchase Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 border border-stone-800 bg-[#111114] divide-y sm:divide-y-0 sm:divide-x divide-stone-800">
-        <div className="p-4">
+      {/* Indicadores de Compras */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
           <div className="text-[11px] font-mono text-stone-400 uppercase tracking-wider">
             Compras Registadas
           </div>
@@ -432,7 +436,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
           </div>
         </div>
 
-        <div className="p-4">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
           <div className="text-[11px] font-mono text-emerald-400 uppercase tracking-wider">
             Total Recebido
           </div>
@@ -441,54 +445,57 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
           </div>
         </div>
 
-        <div className="p-4">
-          <div className="text-[11px] font-mono text-amber-400 uppercase tracking-wider">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
+          <div className="text-[11px] font-mono text-red-400 uppercase tracking-wider">
             Códigos Activos (SHA-256)
           </div>
-          <div className="text-2xl sm:text-3xl font-cinzel font-bold text-amber-300 mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-cinzel font-bold text-red-300 mt-1.5 tabular-nums">
             {metrics.activeCodes}
           </div>
         </div>
       </div>
 
-      {/* Purchase History & Filters */}
+      {/* Histórico e Filtros de Compras */}
       <section className="space-y-4">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#101116] border border-stone-800/90 p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Pesquisar por hash SHA-256, cliente ou caso..."
-              className="w-full bg-[#111114] border border-stone-800 pl-10 pr-4 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
+              className="w-full bg-[#0A0A0E] border border-stone-800 rounded-lg pl-10 pr-4 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={caseFilterId}
-              onChange={(e) => setCaseFilterId(e.target.value)}
-              aria-label="Filtrar compras por caso"
-              className="bg-[#111114] border border-stone-800 px-3 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600"
-            >
-              <option value="TODOS" className="bg-[#0A0A0C]">
-                Todos os Casos ({purchases.length})
-              </option>
-              {orderedCases.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#0A0A0C]">
-                  {c.caseNumber} — {c.title}
+            <div className="relative">
+              <select
+                value={caseFilterId}
+                onChange={(e) => setCaseFilterId(e.target.value)}
+                aria-label="Filtrar compras por caso"
+                className="appearance-none bg-[#0A0A0E] border border-stone-800 rounded-lg pl-3.5 pr-9 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600 cursor-pointer"
+              >
+                <option value="TODOS" className="bg-[#0A0A0C]">
+                  Todos os Casos ({purchases.length})
                 </option>
-              ))}
-            </select>
+                {orderedCases.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#0A0A0C]">
+                    {c.caseNumber} — {c.title}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
 
             <button
               type="button"
               onClick={handleManualRefresh}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#111114] hover:bg-stone-800 text-stone-300 border border-stone-800 text-xs font-mono transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#0A0A0E] hover:bg-[#17181E] text-stone-300 border border-stone-800 text-xs font-mono transition-colors cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-red-400 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span>Atualizar</span>
             </button>
           </div>
@@ -505,7 +512,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         </div>
 
         {filteredPurchases.length === 0 ? (
-          <div className="bg-[#111114] border border-stone-800 p-10 text-center space-y-2">
+          <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-10 text-center space-y-2">
             <Receipt className="w-8 h-8 text-stone-600 mx-auto" />
             <p className="text-sm font-mono text-stone-400">
               {purchases.length === 0
@@ -514,7 +521,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-stone-800 border border-stone-800 bg-[#111114]">
+          <div className="space-y-3">
             {filteredPurchases.map((purchase) => {
               const sessionCode = purchaseStorage.getSessionCode(purchase.id);
               const isCodeCopied = copiedId === `row-code-${purchase.id}`;
@@ -524,18 +531,18 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
               return (
                 <div
                   key={purchase.id}
-                  className="p-5 hover:bg-[#141418] transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  className="rounded-xl bg-[#111216] border border-stone-800/90 hover:border-stone-700 p-5 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                 >
                   <div className="space-y-2 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                      <span className="font-bold text-red-400 tracking-wider">
+                      <span className="font-bold text-red-500 tracking-wider">
                         {purchase.caseNumber}
                       </span>
                       <span className="text-stone-600">·</span>
-                      <span className="text-[#F2EFE9] font-bold truncate max-w-md">
+                      <span className="text-[#F2EFE9] font-cinzel font-bold text-sm sm:text-base truncate max-w-md">
                         {purchase.caseTitle}
                       </span>
-                      <span className="px-2 py-0.5 bg-[#0A0A0C] border border-stone-800 text-[10px] text-stone-400 uppercase">
+                      <span className="px-2 py-0.5 rounded-md bg-[#0A0A0E] border border-stone-800 text-[10px] text-stone-400 uppercase">
                         Exclusivo deste caso
                       </span>
                     </div>
@@ -562,7 +569,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                       </span>
 
                       <span
-                        className={`px-2 py-0.5 border text-[10px] uppercase ${
+                        className={`px-2 py-0.5 rounded-md border text-[10px] uppercase ${
                           purchase.codeUsed || usedCodeHashes?.has(purchase.codeHash)
                             ? 'border-stone-700 bg-stone-900 text-stone-400'
                             : 'border-emerald-800/70 bg-emerald-950/30 text-emerald-300'
@@ -575,13 +582,13 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                     </div>
                   </div>
 
-                  {/* Right: Session Code (if generated in this session) OR SHA-256 Hash Identifier */}
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-stone-800">
+                  {/* Direita: Código da Sessão ou Hash SHA-256 */}
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-stone-800/80">
                     {sessionCode ? (
                       <>
-                        <div className="inline-flex items-center gap-2 bg-[#0A0A0C] border border-amber-800/70 px-3 py-2">
-                          <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span className="font-mono text-xs sm:text-sm font-bold tracking-wider text-amber-300 select-all">
+                        <div className="inline-flex items-center gap-2 rounded-lg bg-[#0A0A0E] border border-red-800/70 px-3 py-2">
+                          <KeyRound className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                          <span className="font-mono text-xs sm:text-sm font-bold tracking-wider text-red-300 select-all">
                             {sessionCode}
                           </span>
                         </div>
@@ -595,7 +602,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                               `Código ${sessionCode} copiado!`
                             )
                           }
-                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-950/60 hover:bg-emerald-900 text-emerald-200 border border-emerald-700 text-xs font-mono font-bold transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 text-emerald-200 border border-emerald-700 text-xs font-mono font-bold transition-colors cursor-pointer"
                         >
                           {isCodeCopied ? (
                             <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -615,7 +622,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                             )
                           }
                           title="Copiar mensagem pronta com o código para enviar no WhatsApp"
-                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0A0A0C] hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-mono transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A0A0E] hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-mono transition-colors cursor-pointer"
                         >
                           {isMsgCopied ? (
                             <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -628,7 +635,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                     ) : (
                       <>
                         <div
-                          className="inline-flex items-center gap-2 bg-[#0A0A0C] border border-stone-800 px-3 py-2"
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#0A0A0E] border border-stone-800 px-3 py-2"
                           title={`SHA-256: ${purchase.codeHash}`}
                         >
                           <Hash className="w-3.5 h-3.5 text-stone-500 shrink-0" />
@@ -646,7 +653,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                               'Identificador SHA-256 copiado!'
                             )
                           }
-                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0A0A0C] hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-mono transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A0A0E] hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-mono transition-colors cursor-pointer"
                         >
                           {isHashCopied ? (
                             <Check className="w-3.5 h-3.5 text-emerald-400" />

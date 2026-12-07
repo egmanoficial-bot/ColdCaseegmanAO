@@ -13,9 +13,9 @@ import { RatingBadge } from './StarRating';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
+import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
 
 const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
-const MANILA_FOLDERS_IMG = '/assets/aistudio/manila_folders_stack.jpg';
 
 interface HomeViewProps {
   featuredCase: ColdCaseItem | null;
@@ -147,59 +147,61 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 3. COMO FUNCIONA? — SECÇÃO EDITORIAL COM PASTAS CONFIDENCIAIS */}
-      <section className="border-b border-stone-800/90 bg-[#0A0A0C]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-5">
-              <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
-                COMO FUNCIONA?
-              </div>
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-cinzel font-bold text-[#F2EFE9] leading-tight">
-                É Simples e Imersivo
-              </h2>
-              <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-                Receba o dossiê completo em PDF, analise os laudos periciais, estude cada contradição nos depoimentos dos suspeitos e resolva o caso no seu ritmo antes de abrir o Envelope Selado final.
-              </p>
+      {/* 3. COMO FUNCIONA? — SECÇÃO EDITORIAL SOBREPOSTA À IMAGEM DE FUNDO */}
+      <section className="relative overflow-hidden border-b border-stone-800/90 bg-[#0A0A0C]">
+        {/* Imagem de fundo cinematográfica ancorada à direita */}
+        <div className="absolute inset-0 pointer-events-none select-none">
+          <img
+            src={simpleImmersiveDeskImg}
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover object-right opacity-55 sm:opacity-75"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0C] via-[#0A0A0C]/90 lg:via-[#0A0A0C]/78 to-[#0A0A0C]/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/70" />
+        </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-stone-800/80 text-xs font-mono">
-                <div className="pt-3">
-                  <span className="text-red-500 font-bold block">01. AUTOS INICIAIS</span>
-                  <span className="text-stone-400 mt-1 block">Cena do crime e autópsia</span>
-                </div>
-                <div className="pt-3">
-                  <span className="text-red-500 font-bold block">02. CONTRADIÇÕES</span>
-                  <span className="text-stone-400 mt-1 block">Álibis, CCTV e vestígios</span>
-                </div>
-                <div className="pt-3">
-                  <span className="text-red-500 font-bold block">03. ENVELOPE #03</span>
-                  <span className="text-stone-400 mt-1 block">Veredicto oficial lacrado</span>
-                </div>
-              </div>
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24">
+          <div className="max-w-2xl space-y-5">
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
+              COMO FUNCIONA?
+            </div>
+            <h2
+              className="text-2xl sm:text-3xl lg:text-4xl font-cinzel font-bold text-[#F2EFE9] leading-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              É Simples e Imersivo
+            </h2>
+            <p className="text-sm sm:text-base text-stone-200 leading-relaxed max-w-xl">
+              Receba o dossiê completo em PDF, analise os laudos periciais, estude cada contradição nos depoimentos dos suspeitos e resolva o caso no seu ritmo antes de abrir o Envelope Selado final.
+            </p>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-stone-800/80 text-xs font-mono">
               <div className="pt-2">
-                <button
-                  onClick={onHowItWorks}
-                  type="button"
-                  className="inline-flex items-center gap-2.5 px-5 py-3 border border-stone-700 hover:border-red-600 bg-[#111114] hover:bg-red-950/30 text-[#F2EFE9] text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                >
-                  <span>Saber Mais</span>
-                  <ArrowRight className="w-4 h-4 text-red-500" />
-                </button>
+                <span className="text-red-500 font-bold block">01. AUTOS INICIAIS</span>
+                <span className="text-stone-300 mt-1 block">Cena do crime e autópsia</span>
+              </div>
+              <div className="pt-2">
+                <span className="text-red-500 font-bold block">02. CONTRADIÇÕES</span>
+                <span className="text-stone-300 mt-1 block">Álibis, CCTV e vestígios</span>
+              </div>
+              <div className="pt-2">
+                <span className="text-red-500 font-bold block">03. ENVELOPE #03</span>
+                <span className="text-stone-300 mt-1 block">Veredicto oficial lacrado</span>
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <div className="relative aspect-[4/3] bg-[#08080A] border border-stone-800/90 overflow-hidden">
-                <img
-                  src={MANILA_FOLDERS_IMG}
-                  alt="Pastas confidenciais de investigação criminal COLD CASE"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C]/70 via-transparent to-[#0A0A0C]/30 pointer-events-none" />
-              </div>
+            <div className="pt-2">
+              <button
+                onClick={onHowItWorks}
+                type="button"
+                className="inline-flex items-center gap-2.5 px-5 py-3 border border-stone-700 hover:border-red-600 bg-[#0A0A0C]/80 hover:bg-red-950/40 text-[#F2EFE9] text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+              >
+                <span>Saber Mais</span>
+                <ArrowRight className="w-4 h-4 text-red-500" />
+              </button>
             </div>
           </div>
         </div>

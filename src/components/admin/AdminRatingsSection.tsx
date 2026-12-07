@@ -9,7 +9,8 @@ import {
   ShieldCheck,
   AlertTriangle,
   Calendar,
-  Lock
+  Lock,
+  ChevronDown
 } from 'lucide-react';
 
 interface AdminRatingsSectionProps {
@@ -84,9 +85,9 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {permissionError && (
-        <div className="bg-amber-950/30 border border-amber-700/80 p-4 flex items-start gap-3 text-xs font-mono text-amber-200">
+        <div className="rounded-xl bg-amber-950/30 border border-amber-700/80 p-4 flex items-start gap-3 text-xs font-mono text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <div className="font-bold uppercase text-amber-300">
@@ -97,12 +98,14 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
         </div>
       )}
 
-      {/* Privacy & Immutability Masthead */}
-      <div className="bg-[#111114] border border-stone-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Aviso de Privacidade e Imutabilidade */}
+      <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
-          <Lock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div className="w-10 h-10 rounded-lg bg-red-950/50 border border-red-800/60 flex items-center justify-center shrink-0">
+            <Lock className="w-4 h-4 text-red-400" />
+          </div>
           <div className="text-xs text-stone-300 leading-relaxed space-y-1">
-            <div className="font-mono font-bold text-[#F2EFE9] uppercase">
+            <div className="font-mono font-bold text-[#F2EFE9] uppercase tracking-wider">
               Registo Imutável de Avaliações Verificadas
             </div>
             <p>
@@ -111,15 +114,15 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-2 text-[11px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-800/70 px-3 py-2 shrink-0">
+        <div className="inline-flex items-center gap-2 rounded-lg text-[11px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-800/70 px-3 py-2 shrink-0">
           <ShieldCheck className="w-4 h-4 shrink-0" />
           <span>Somente Leitura</span>
         </div>
       </div>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 border border-stone-800 bg-[#111114] divide-y sm:divide-y-0 sm:divide-x divide-stone-800">
-        <div className="p-4">
+      {/* Indicadores de Avaliações */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
           <div className="text-[11px] font-mono text-stone-400 uppercase tracking-wider">
             Avaliações Recebidas
           </div>
@@ -128,19 +131,19 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
           </div>
         </div>
 
-        <div className="p-4">
-          <div className="text-[11px] font-mono text-amber-400 uppercase tracking-wider">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
+          <div className="text-[11px] font-mono text-red-400 uppercase tracking-wider">
             Média Geral dos Casos
           </div>
           <div className="flex items-center gap-3 mt-1.5">
-            <span className="text-2xl sm:text-3xl font-cinzel font-bold text-amber-300 tabular-nums">
+            <span className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9] tabular-nums">
               {metrics.total > 0 ? formatRatingPt(metrics.average) : '—'}
             </span>
             {metrics.total > 0 && <VisualStars rating={metrics.average} size="sm" />}
           </div>
         </div>
 
-        <div className="p-4">
+        <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5">
           <div className="text-[11px] font-mono text-emerald-400 uppercase tracking-wider">
             Processos Avaliados
           </div>
@@ -151,60 +154,66 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
         </div>
       </div>
 
-      {/* Filters & List */}
+      {/* Filtros & Lista */}
       <section className="space-y-4">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#101116] border border-stone-800/90 p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Pesquisar por número ou título do caso..."
-              className="w-full bg-[#111114] border border-stone-800 pl-10 pr-4 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
+              className="w-full bg-[#0A0A0E] border border-stone-800 rounded-lg pl-10 pr-4 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={caseFilterId}
-              onChange={(e) => setCaseFilterId(e.target.value)}
-              aria-label="Filtrar avaliações por caso"
-              className="bg-[#111114] border border-stone-800 px-3 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600"
-            >
-              <option value="TODOS" className="bg-[#0A0A0C]">
-                Todos os Casos ({ratings.length})
-              </option>
-              {cases.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#0A0A0C]">
-                  {c.caseNumber} — {c.title}
+            <div className="relative">
+              <select
+                value={caseFilterId}
+                onChange={(e) => setCaseFilterId(e.target.value)}
+                aria-label="Filtrar avaliações por caso"
+                className="appearance-none bg-[#0A0A0E] border border-stone-800 rounded-lg pl-3.5 pr-9 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600 cursor-pointer"
+              >
+                <option value="TODOS" className="bg-[#0A0A0C]">
+                  Todos os Casos ({ratings.length})
                 </option>
-              ))}
-            </select>
+                {cases.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#0A0A0C]">
+                    {c.caseNumber} — {c.title}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
 
-            <select
-              value={starsFilter}
-              onChange={(e) => setStarsFilter(e.target.value)}
-              aria-label="Filtrar por estrelas"
-              className="bg-[#111114] border border-stone-800 px-3 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600"
-            >
-              <option value="TODAS" className="bg-[#0A0A0C]">
-                Todas as Estrelas
-              </option>
-              {[5, 4, 3, 2, 1].map((s) => (
-                <option key={s} value={String(s)} className="bg-[#0A0A0C]">
-                  {s} {s === 1 ? 'Estrela' : 'Estrelas'}
+            <div className="relative">
+              <select
+                value={starsFilter}
+                onChange={(e) => setStarsFilter(e.target.value)}
+                aria-label="Filtrar por estrelas"
+                className="appearance-none bg-[#0A0A0E] border border-stone-800 rounded-lg pl-3.5 pr-9 py-2.5 text-xs font-mono text-stone-200 focus:outline-none focus:border-red-600 cursor-pointer"
+              >
+                <option value="TODAS" className="bg-[#0A0A0C]">
+                  Todas as Estrelas
                 </option>
-              ))}
-            </select>
+                {[5, 4, 3, 2, 1].map((s) => (
+                  <option key={s} value={String(s)} className="bg-[#0A0A0C]">
+                    {s} {s === 1 ? 'Estrela' : 'Estrelas'}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
 
             <button
               type="button"
               onClick={handleManualRefresh}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#111114] hover:bg-stone-800 text-stone-300 border border-stone-800 text-xs font-mono transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#0A0A0E] hover:bg-[#17181E] text-stone-300 border border-stone-800 text-xs font-mono transition-colors cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-red-400 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span>Atualizar</span>
             </button>
           </div>
@@ -221,7 +230,7 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
         </div>
 
         {filteredRatings.length === 0 ? (
-          <div className="bg-[#111114] border border-stone-800 p-10 text-center space-y-2">
+          <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-10 text-center space-y-2">
             <Star className="w-8 h-8 text-stone-600 mx-auto" />
             <p className="text-sm font-mono text-stone-400">
               {ratings.length === 0
@@ -230,26 +239,26 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-stone-800 border border-stone-800 bg-[#111114]">
+          <div className="space-y-3">
             {filteredRatings.map((item) => (
               <div
                 key={item.id}
-                className="p-4 sm:p-5 hover:bg-[#141418] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="rounded-xl bg-[#111216] border border-stone-800/90 hover:border-stone-700 p-4 sm:p-5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                    <span className="font-bold text-red-400 tracking-wider">
+                    <span className="font-bold text-red-500 tracking-wider">
                       {item.caseNumber}
                     </span>
                     <span className="text-stone-600">·</span>
-                    <span className="text-[#F2EFE9] font-bold truncate max-w-lg">
+                    <span className="text-[#F2EFE9] font-cinzel font-bold text-sm sm:text-base truncate max-w-lg">
                       {item.caseTitle}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-5 shrink-0 font-mono text-xs">
-                  <div className="inline-flex items-center gap-2 bg-[#0A0A0C] border border-stone-800 px-3 py-1.5">
+                <div className="flex flex-wrap items-center gap-4 shrink-0 font-mono text-xs">
+                  <div className="inline-flex items-center gap-2 rounded-lg bg-[#0A0A0E] border border-stone-800 px-3 py-1.5">
                     <VisualStars rating={item.rating} size="sm" />
                     <span className="text-amber-300 font-bold tabular-nums">
                       {item.rating}/5

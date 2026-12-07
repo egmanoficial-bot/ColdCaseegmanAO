@@ -193,9 +193,9 @@ export default function App() {
     : null;
 
   return (
-    <div className="min-h-screen bg-[#0A0A0C] text-[#F2EFE9] flex flex-col font-sans selection:bg-red-700 selection:text-white">
+    <div className="min-h-screen bg-[#08080B] text-[#F2EFE9] flex flex-col font-sans selection:bg-red-700 selection:text-white">
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#111114] border border-red-700 text-[#F2EFE9] px-4 py-3 text-xs font-mono flex items-center gap-2.5">
+        <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-[#111216] border border-red-700 text-[#F2EFE9] px-4 py-3 text-xs font-mono flex items-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)]">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
@@ -247,7 +247,7 @@ export default function App() {
               <button
                 onClick={handleBackToCatalog}
                 type="button"
-                className="px-5 py-2.5 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-lg bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase transition-colors cursor-pointer"
               >
                 Voltar ao Catálogo
               </button>
@@ -281,7 +281,7 @@ export default function App() {
                   <Lock className="w-3.5 h-3.5" />
                   <span>coldcase.com/admin</span>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-cinzel font-black text-[#F2EFE9]">
+                <h2 className="text-2xl sm:text-3xl font-cinzel font-black text-[#F2EFE9] uppercase">
                   Área Administrativa
                 </h2>
                 <p className="text-xs font-mono text-stone-400 leading-relaxed">
@@ -289,14 +289,14 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="p-5 bg-[#111114] border border-stone-800 space-y-4">
+              <div className="p-6 rounded-xl bg-[#111216] border border-stone-800/90 space-y-4">
                 <div className="text-xs font-mono text-stone-400">
                   Segurança Centralizada: <strong className="text-[#F2EFE9]">Servidor Protegido & Cofre Isolado</strong>
                 </div>
                 <button
                   onClick={() => setIsAdminLoginOpen(true)}
                   type="button"
-                  className="w-full py-3.5 bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  className="w-full py-3.5 rounded-lg bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_6px_18px_rgba(185,28,28,0.28)]"
                 >
                   Entrar no Painel Administrativo
                 </button>
