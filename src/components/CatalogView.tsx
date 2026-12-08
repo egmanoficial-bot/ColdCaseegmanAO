@@ -205,6 +205,32 @@ function extractCaseYears(c: ColdCaseItem): string[] {
   return Array.from(years);
 }
 
+type ArchiveSortOption =
+  | 'recent'
+  | 'oldest'
+  | 'price-asc'
+  | 'price-desc'
+  | 'rating'
+  | 'case-asc'
+  | 'case-desc';
+
+function compareCaseNumbers(aNumStr: string, bNumStr: string): number {
+  const aMatch = (aNumStr || '').match(/\d+/);
+  const bMatch = (bNumStr || '').match(/\d+/);
+  if (aMatch && bMatch) {
+    const diff = Number(aMatch[0]) - Number(bMatch[0]);
+    if (diff !== 0) return diff;
+  } else if (aMatch) {
+    return -1;
+  } else if (bMatch) {
+    return 1;
+  }
+  return (aNumStr || '').localeCompare(bNumStr || '', 'pt', {
+    numeric: true,
+    sensitivity: 'base'
+  });
+}
+
 export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase }) => {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -213,7 +239,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
   const [selectedMarkFilter, setSelectedMarkFilter] = useState<'all' | 'unplayed' | 'wishlist' | 'played'>('all');
-  const [sortBy, setSortBy] = useState<'recent' | 'oldest' | 'price-asc' | 'price-desc' | 'rating'>('recent');
+  const [sortBy, setSortBy] = useState<ArchiveSortOption>('recent');
   const [viewMode, setViewMode] = useState<ArchiveViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -349,6 +375,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     () => [
       { value: 'recent', label: 'Mais Recentes' },
       { value: 'oldest', label: 'Mais Antigos' },
+      { value: 'case-asc', label: 'N.º do Caso (Crescente)' },
+      { value: 'case-desc', label: 'N.º do Caso (Decrescente)' },
       { value: 'price-asc', label: 'Menor Preço (Kz)' },
       { value: 'price-desc', label: 'Maior Preço (Kz)' },
       { value: 'rating', label: 'Mais Bem Avaliados' }
@@ -446,6 +474,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
       .sort((a, b) => {
         if (sortBy === 'oldest') {
           return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        }
+        if (sortBy === 'case-asc') {
+          const cmp = compareCaseNumbers(a.caseNumber, b.caseNumber);
+          if (cmp !== 0) return cmp;
+        }
+        if (sortBy === 'case-desc') {
+          const cmp = compareCaseNumbers(b.caseNumber, a.caseNumber);
+          if (cmp !== 0) return cmp;
         }
         if (sortBy === 'price-asc') {
           return a.priceKz - b.priceKz;
@@ -733,9 +769,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                 value={sortBy}
                 options={sortOptions}
                 onChange={(val) => {
-                  setSortBy(
-                    val as 'recent' | 'oldest' | 'price-asc' | 'price-desc' | 'rating'
-                  );
+                  setSortBy(val as ArchiveSortOption);
                   setCurrentPage(1);
                 }}
                 ariaLabel="Ordenar casos"
