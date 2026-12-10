@@ -13,12 +13,17 @@
           "type": "string",
           "enum": [
             "Homicídio",
+            "Assassinato em Série (Serial Killer)",
+            "Assassinato em Massa / Massacre",
+            "Homicídios Múltiplos",
             "Desaparecimento",
+            "Desaparecimento Suspeito",
+            "Sequestro",
+            "Crime Passional",
             "Fraude & Roubo",
             "Conspiração",
-            "Crime Passional",
-            "Sequestro",
-            "Sobrenatural & Paranormal"
+            "Sobrenatural & Paranormal",
+            "Outros Crimes & Investigações Especiais"
           ]
         },
         "status": {
@@ -28,6 +33,7 @@
         "featured": { "type": "boolean" },
         "coverImage": { "type": "string", "maxLength": 1000 },
         "victim": { "type": "object" },
+        "victims": { "type": "array" },
         "countryRegion": { "type": "string", "maxLength": 80 },
         "location": { "type": "string", "maxLength": 200 },
         "crimeDate": { "type": "string", "maxLength": 120 },
@@ -39,6 +45,8 @@
         },
         "estimatedDuration": { "type": "string", "maxLength": 80 },
         "playerCount": { "type": "string", "maxLength": 100 },
+        "minPlayers": { "type": "integer" },
+        "maxPlayers": { "type": "integer" },
         "priceKz": { "type": "number" },
         "evidenceImages": { "type": "array" },
         "investigationDocs": { "type": "array" },

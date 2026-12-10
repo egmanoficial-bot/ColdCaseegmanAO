@@ -1,11 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { CASE_CATEGORIES, ColdCaseItem, PublicationStatus, CaseDifficulty, CaseCategory, PublicEvidenceImage } from '../../types/case';
+import {
+  CASE_CATEGORIES,
+  ColdCaseItem,
+  PublicationStatus,
+  CaseDifficulty,
+  CaseCategory,
+  PublicEvidenceImage,
+  VictimProfile
+} from '../../types/case';
 import {
   X,
   Save,
   Eye,
   FileText,
   User,
+  Users,
+  UserPlus,
   Image as ImageIcon,
   Lock,
   Trash2,
@@ -21,12 +31,47 @@ import {
   Loader2,
   Globe,
   Link2,
-  AlertTriangle
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Calendar,
+  MapPin
 } from 'lucide-react';
 import { caseStorage } from '../../services/caseStorage';
 import { SafeImage } from '../SafeImage';
-import { normalizeCaseCategory } from '../../utils/caseStyles';
+import {
+  formatPlayersLabel,
+  getCaseVictims,
+  normalizeCaseCategory,
+  parsePlayerRange
+} from '../../utils/caseStyles';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
+
+function createVictimClientId(): string {
+  return `vic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function createEmptyVictim(): VictimProfile {
+  return {
+    id: createVictimClientId(),
+    name: '',
+    age: null,
+    occupation: '',
+    biography: '',
+    circumstances: '',
+    crimeDate: '',
+    location: '',
+    photoUrl: ''
+  };
+}
+
+const PLAYER_PRESETS: Array<{ label: string; min: number; max: number }> = [
+  { label: '1 jogador', min: 1, max: 1 },
+  { label: '2 jogadores', min: 2, max: 2 },
+  { label: '1–4 jogadores', min: 1, max: 4 },
+  { label: '2–6 jogadores', min: 2, max: 6 },
+  { label: '2–10 jogadores', min: 2, max: 10 }
+];
 
 function isTemporaryLocalUploadUrl(url?: string): boolean {
   return typeof url === 'string' && url.trim().startsWith('/uploads/');
@@ -97,7 +142,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   onSave,
   onOpenPreview
 }) => {
-  const [activeTab, setActiveTab] = useState<'info' | 'media' | 'vault' | 'review'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'victims' | 'media' | 'vault' | 'review'>('info');
 
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const coverImageInputRef = useRef<HTMLInputElement>(null);
@@ -119,11 +164,23 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     normalizeCaseCategory(caseItemToEdit?.category)
   );
 
-  const [victimName, setVictimName] = useState(caseItemToEdit?.victim.name || '');
-  const [victimAge, setVictimAge] = useState(caseItemToEdit?.victim.age || 40);
-  const [victimOccupation, setVictimOccupation] = useState(caseItemToEdit?.victim.occupation || 'Empresário');
-  const [victimBiography, setVictimBiography] = useState(caseItemToEdit?.victim.biography || '');
-  const [victimPhotoUrl, setVictimPhotoUrl] = useState(caseItemToEdit?.victim.photoUrl ?? '');
+  const [victims, setVictims] = useState<VictimProfile[]>(() => {
+    if (!caseItemToEdit) return [];
+    return getCaseVictims(caseItemToEdit).map((v) => ({
+      ...v,
+      id: v.id || createVictimClientId(),
+      age: typeof v.age === 'number' && Number.isFinite(v.age) && v.age > 0 ? Math.round(v.age) : null,
+      occupation: v.occupation || '',
+      biography: v.biography || '',
+      circumstances: v.circumstances || '',
+      crimeDate: v.crimeDate || '',
+      location: v.location || '',
+      photoUrl: v.photoUrl || ''
+    }));
+  });
+  const [collapsedVictims, setCollapsedVictims] = useState<Record<string, boolean>>({});
+  const [uploadingVictimId, setUploadingVictimId] = useState<string | null>(null);
+  const [victimUrlInputs, setVictimUrlInputs] = useState<Record<string, string>>({});
 
   const [countryRegion, setCountryRegion] = useState(caseItemToEdit?.countryRegion || 'Angola');
   const [location, setLocation] = useState(caseItemToEdit?.location || 'Luanda — Zona Sul');
@@ -136,8 +193,15 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     caseItemToEdit?.difficulty === 'Normal' ? 'Intermédio' : (caseItemToEdit?.difficulty || 'Intermédio')
   );
 
+  const initialPlayers = parsePlayerRange(
+    caseItemToEdit?.playerCount,
+    caseItemToEdit?.minPlayers,
+    caseItemToEdit?.maxPlayers
+  );
+  const [minPlayersInput, setMinPlayersInput] = useState<string>(String(initialPlayers.minPlayers));
+  const [maxPlayersInput, setMaxPlayersInput] = useState<string>(String(initialPlayers.maxPlayers));
+
   const [duration, setDuration] = useState(caseItemToEdit?.estimatedDuration || '90 - 120 min');
-  const [playerCount] = useState(caseItemToEdit?.playerCount || '1 - 4 Jogadores (Casal ou Solo)');
   const [priceKz, setPriceKz] = useState<number>(caseItemToEdit?.priceKz || 2500);
 
   const [coverImage, setCoverImage] = useState(
@@ -160,15 +224,14 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [newPhotoCaption, setNewPhotoCaption] = useState('');
   const [newPhotoUrl, setNewPhotoUrl] = useState('');
   const [coverUrlInput, setCoverUrlInput] = useState('');
-  const [victimUrlInput, setVictimUrlInput] = useState('');
 
   const [status, setStatus] = useState<PublicationStatus>(caseItemToEdit?.status || 'RASCUNHO');
   const [featured, setFeatured] = useState<boolean>(caseItemToEdit?.featured || false);
 
   const [isUploadingCover, setIsUploadingCover] = useState(false);
-  const [isUploadingVictim, setIsUploadingVictim] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [cloudinaryConfigured, setCloudinaryConfigured] = useState<boolean | null>(null);
   const tempCaseIdRef = useRef<string>(caseItemToEdit?.id || `case-${Date.now()}`);
 
@@ -209,9 +272,35 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const formattedCaseNumber = `CASO #${caseNumberRaw.replace(/[^0-9A-Za-z-]/g, '') || '0726'}`;
   const isAngolaRegion = countryRegion.toLowerCase().includes('angola');
 
+  const parsedMinPlayers = Number(minPlayersInput);
+  const parsedMaxPlayers = Number(maxPlayersInput);
+  const playersValidationError = (() => {
+    if (!Number.isFinite(parsedMinPlayers) || !Number.isFinite(parsedMaxPlayers)) {
+      return 'Indique números inteiros válidos para o mínimo e máximo de jogadores.';
+    }
+    const min = Math.round(parsedMinPlayers);
+    const max = Math.round(parsedMaxPlayers);
+    if (min < 1 || max < 1) {
+      return 'O número mínimo e máximo de jogadores deve ser pelo menos 1.';
+    }
+    if (min > max) {
+      return 'O mínimo de jogadores não pode ser superior ao máximo de jogadores.';
+    }
+    if (max > 100) {
+      return 'O máximo de jogadores não pode ultrapassar 100.';
+    }
+    return null;
+  })();
+
+  const safeMinPlayers = playersValidationError ? 1 : Math.round(parsedMinPlayers);
+  const safeMaxPlayers = playersValidationError ? 4 : Math.round(parsedMaxPlayers);
+  const formattedPlayersPreview = playersValidationError
+    ? 'Intervalo inválido'
+    : formatPlayersLabel(safeMinPlayers, safeMaxPlayers);
+
   const temporaryLocalUrlsCount =
     (isTemporaryLocalUploadUrl(coverImage) ? 1 : 0) +
-    (isTemporaryLocalUploadUrl(victimPhotoUrl) ? 1 : 0) +
+    victims.filter((v) => isTemporaryLocalUploadUrl(v.photoUrl)).length +
     evidenceImages.filter((img) => isTemporaryLocalUploadUrl(img.imageUrl)).length;
 
   const handleCoverFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,49 +349,110 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setCoverImage('');
   };
 
+  const handleAddVictim = () => {
+    const newVictim = createEmptyVictim();
+    setVictims((prev) => [...prev, newVictim]);
+    setFormError(null);
+  };
+
+  const handleUpdateVictimField = <K extends keyof VictimProfile>(
+    victimId: string,
+    field: K,
+    value: VictimProfile[K]
+  ) => {
+    setVictims((prev) => prev.map((v) => (v.id === victimId ? { ...v, [field]: value } : v)));
+    if (field === 'name' && formError) {
+      setFormError(null);
+    }
+  };
+
+  const handleMoveVictim = (index: number, direction: 'up' | 'down') => {
+    setVictims((prev) => {
+      const list = [...prev];
+      const targetIndex = direction === 'up' ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= list.length) return prev;
+      const temp = list[index];
+      list[index] = list[targetIndex];
+      list[targetIndex] = temp;
+      return list;
+    });
+  };
+
+  const handleRemoveVictim = async (victimId: string) => {
+    const target = victims.find((v) => v.id === victimId);
+    if (target?.photoUrl) {
+      await caseStorage.deleteStorageImage(target.photoUrl);
+    }
+    setVictims((prev) => prev.filter((v) => v.id !== victimId));
+    setVictimUrlInputs((prev) => {
+      const next = { ...prev };
+      delete next[victimId];
+      return next;
+    });
+    setCollapsedVictims((prev) => {
+      const next = { ...prev };
+      delete next[victimId];
+      return next;
+    });
+    setFormError(null);
+  };
+
   const handleVictimPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const targetVictimId = uploadingVictimId;
+    if (!file || !targetVictimId) {
+      setUploadingVictimId(null);
+      return;
+    }
 
     setUploadError(null);
-    setIsUploadingVictim(true);
     try {
       const targetCaseId = caseItemToEdit?.id || tempCaseIdRef.current;
+      const existing = victims.find((v) => v.id === targetVictimId);
       const result = await caseStorage.uploadPresentationImageWithMeta(targetCaseId, file, 'evidence');
-      if (victimPhotoUrl) {
-        await caseStorage.deleteStorageImage(victimPhotoUrl);
+      if (existing?.photoUrl) {
+        await caseStorage.deleteStorageImage(existing.photoUrl);
       }
-      setVictimPhotoUrl(result.imageUrl);
+      setVictims((prev) =>
+        prev.map((v) => (v.id === targetVictimId ? { ...v, photoUrl: result.imageUrl } : v))
+      );
       if (!result.permanent) {
         setCloudinaryConfigured(false);
       }
     } catch (err: any) {
       setUploadError(err.message || 'Erro ao carregar foto da vítima.');
     } finally {
-      setIsUploadingVictim(false);
+      setUploadingVictimId(null);
       if (victimPhotoInputRef.current) victimPhotoInputRef.current.value = '';
     }
   };
 
-  const handleApplyVictimUrl = async () => {
+  const handleApplyVictimUrl = async (victimId: string) => {
     setUploadError(null);
-    const check = validateExternalImageUrl(victimUrlInput);
+    const rawUrl = victimUrlInputs[victimId] || '';
+    const check = validateExternalImageUrl(rawUrl);
     if (!check.ok) {
       setUploadError(check.error);
       return;
     }
-    if (victimPhotoUrl && victimPhotoUrl !== check.url) {
-      await caseStorage.deleteStorageImage(victimPhotoUrl);
+    const existing = victims.find((v) => v.id === victimId);
+    if (existing?.photoUrl && existing.photoUrl !== check.url) {
+      await caseStorage.deleteStorageImage(existing.photoUrl);
     }
-    setVictimPhotoUrl(check.url);
-    setVictimUrlInput('');
+    setVictims((prev) =>
+      prev.map((v) => (v.id === victimId ? { ...v, photoUrl: check.url } : v))
+    );
+    setVictimUrlInputs((prev) => ({ ...prev, [victimId]: '' }));
   };
 
-  const handleRemoveVictimPhoto = async () => {
-    if (victimPhotoUrl) {
-      await caseStorage.deleteStorageImage(victimPhotoUrl);
+  const handleRemoveVictimPhoto = async (victimId: string) => {
+    const existing = victims.find((v) => v.id === victimId);
+    if (existing?.photoUrl) {
+      await caseStorage.deleteStorageImage(existing.photoUrl);
     }
-    setVictimPhotoUrl('');
+    setVictims((prev) =>
+      prev.map((v) => (v.id === victimId ? { ...v, photoUrl: '' } : v))
+    );
   };
 
   const handleRemoveAllEvidencePhotos = async () => {
@@ -444,7 +594,55 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setEvidenceImages((prev) => prev.filter((img) => img.id !== id));
   };
 
+  const validateForm = (): boolean => {
+    if (playersValidationError) {
+      setFormError(playersValidationError);
+      setActiveTab('info');
+      return false;
+    }
+    const invalidVictimIndex = victims.findIndex((v) => !v.name || !v.name.trim());
+    if (invalidVictimIndex !== -1) {
+      const target = victims[invalidVictimIndex];
+      if (target?.id) {
+        setCollapsedVictims((prev) => ({ ...prev, [target.id!]: false }));
+      }
+      setFormError(
+        `A Vítima #${invalidVictimIndex + 1} precisa de um nome preenchido (ou remova o registo se o caso não tiver essa vítima).`
+      );
+      setActiveTab('victims');
+      return false;
+    }
+    setFormError(null);
+    return true;
+  };
+
   const buildCurrentPayload = (): Omit<ColdCaseItem, 'id' | 'createdAt' | 'updatedAt'> & { clientCaseId?: string } => {
+    const cleanedVictims: VictimProfile[] = victims
+      .filter((v) => v.name && v.name.trim())
+      .map((v, idx) => ({
+        id: v.id || `vic-${idx + 1}`,
+        name: v.name.trim(),
+        age:
+          typeof v.age === 'number' && Number.isFinite(v.age) && v.age > 0
+            ? Math.min(150, Math.round(v.age))
+            : null,
+        occupation: (v.occupation || '').trim(),
+        biography: (v.biography || '').trim(),
+        circumstances: (v.circumstances || '').trim(),
+        crimeDate: (v.crimeDate || '').trim(),
+        location: (v.location || '').trim(),
+        photoUrl: (v.photoUrl || '').trim()
+      }));
+
+    const primaryVictimFallback: VictimProfile =
+      cleanedVictims[0] || {
+        name: 'Sem vítima fatal registada',
+        age: 0,
+        occupation: 'N/A',
+        biography: '',
+        photoUrl: ''
+      };
+
     return {
       ...(!caseItemToEdit ? { clientCaseId: tempCaseIdRef.current } : {}),
       caseNumber: formattedCaseNumber,
@@ -454,13 +652,8 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       status,
       featured,
       coverImage,
-      victim: {
-        name: victimName.trim() || 'Nome da Vítima',
-        age: Number(victimAge) || 40,
-        occupation: victimOccupation.trim() || 'Ocupação',
-        biography: victimBiography.trim() || 'Circunstâncias e antecedentes sob investigação.',
-        photoUrl: victimPhotoUrl
-      },
+      victim: primaryVictimFallback,
+      victims: cleanedVictims,
       countryRegion: countryRegion.trim() || 'Internacional',
       location: location.trim() || 'Local do Crime',
       crimeDate: crimeDate.trim() || 'Data do Crime',
@@ -468,7 +661,9 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       fullDescription: fullDescription.trim() || description.trim() || 'Descrição completa do local da ocorrência e achados preliminares.',
       difficulty,
       estimatedDuration: duration.trim() || '90 - 120 min',
-      playerCount,
+      playerCount: formatPlayersLabel(safeMinPlayers, safeMaxPlayers),
+      minPlayers: safeMinPlayers,
+      maxPlayers: safeMaxPlayers,
       priceKz: Number(priceKz) || 2500,
       evidenceImages,
       includedItems: caseItemToEdit?.includedItems || [
@@ -496,6 +691,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   };
 
   const handleSaveWithStatus = (newStatus?: PublicationStatus) => {
+    if (!validateForm()) return;
     const payload = buildCurrentPayload();
     if (newStatus) {
       payload.status = newStatus;
@@ -505,6 +701,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   };
 
   const handlePreview = () => {
+    if (!validateForm()) return;
     const payload = buildCurrentPayload();
     const tempCase: ColdCaseItem = {
       ...payload,
@@ -564,7 +761,20 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             }`}
           >
             <FileText className="w-3.5 h-3.5 text-amber-400" />
-            <span>1. Informações & Localização</span>
+            <span>1. Caso & Jogadores</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('victims')}
+            type="button"
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+              activeTab === 'victims'
+                ? 'bg-[#16161B] text-[#F2EFE9] font-bold border-stone-700'
+                : 'border-transparent text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 text-red-400" />
+            <span>2. Vítimas ({victims.length})</span>
           </button>
 
           <button
@@ -577,7 +787,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             }`}
           >
             <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
-            <span>2. Capa & Fotos ({evidenceImages.length})</span>
+            <span>3. Capa & Fotos ({evidenceImages.length})</span>
           </button>
 
           <button
@@ -590,7 +800,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             }`}
           >
             <Lock className="w-3.5 h-3.5 text-red-400" />
-            <span>3. Manual PDF & Cofre Privado</span>
+            <span>4. Manual PDF & Cofre</span>
           </button>
 
           <button
@@ -603,12 +813,28 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>4. Estado ({status})</span>
+            <span>5. Estado ({status})</span>
           </button>
         </div>
 
         {/* Scrollable Form Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#111114]">
+          {formError && (
+            <div className="p-3.5 bg-red-950/80 border border-red-700 text-xs font-mono text-red-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{formError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormError(null)}
+                className="text-red-300 hover:text-white text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+
           {activeTab === 'info' && (
             <div className="space-y-6">
               <div className="bg-[#0A0A0C] border border-stone-800 p-4 text-xs font-mono text-stone-400 leading-relaxed">
@@ -750,54 +976,29 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* Vítima */}
-              <div className="p-4 bg-[#0A0A0C] border border-stone-800 space-y-3">
-                <div className="text-xs font-mono text-red-400 font-bold uppercase flex items-center gap-2">
-                  <User className="w-3.5 h-3.5" />
-                  <span>Ficha da Vítima</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-6 space-y-1">
-                    <label className="text-[11px] font-mono text-stone-400 block">Nome da Vítima</label>
-                    <input
-                      type="text"
-                      value={victimName}
-                      onChange={(e) => setVictimName(e.target.value)}
-                      placeholder="Henrique Albuquerque"
-                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                  <div className="sm:col-span-2 space-y-1">
-                    <label className="text-[11px] font-mono text-stone-400 block">Idade</label>
-                    <input
-                      type="number"
-                      value={victimAge}
-                      onChange={(e) => setVictimAge(Number(e.target.value))}
-                      placeholder="45"
-                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-[11px] font-mono text-stone-400 block">Profissão / Ocupação</label>
-                    <input
-                      type="text"
-                      value={victimOccupation}
-                      onChange={(e) => setVictimOccupation(e.target.value)}
-                      placeholder="Advogado e Ex-Promotor"
-                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
-                    />
-                  </div>
-                </div>
+              {/* Resumo Rápido das Vítimas (acesso ao separador dedicado) */}
+              <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-mono text-stone-400 block">Biografia e Histórico da Vítima</label>
-                  <textarea
-                    rows={2}
-                    value={victimBiography}
-                    onChange={(e) => setVictimBiography(e.target.value)}
-                    placeholder="Conhecido por acumular segredos comprometedores e litígios contratuais com sócios..."
-                    className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
-                  />
+                  <div className="text-xs font-mono text-red-400 font-bold uppercase flex items-center gap-2">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Vítimas Associadas ao Caso ({victims.length})</span>
+                  </div>
+                  <p className="text-[11px] font-mono text-stone-400">
+                    {victims.length === 0
+                      ? 'Nenhuma vítima registada (opcional — ideal para desaparecimentos ou investigações sem vítima fatal).'
+                      : victims.length === 1
+                      ? `1 vítima registada: ${victims[0].name || 'Por preencher'}.`
+                      : `${victims.length} vítimas registadas (${victims.map((v) => v.name || 'Sem nome').slice(0, 3).join(', ')}${victims.length > 3 ? '...' : ''}).`}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('victims')}
+                  className="px-3.5 py-2 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-xs font-mono font-bold text-[#F2EFE9] flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-red-400" />
+                  <span>Gerir Vítimas</span>
+                </button>
               </div>
 
               {/* Descrição Pública */}
@@ -874,6 +1075,484 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Capacidade de Jogadores (Mínimo e Máximo) */}
+              <div className="p-4 bg-[#0A0A0C] border border-stone-800 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-mono text-amber-400 font-bold uppercase flex items-center gap-2">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Número de Jogadores Recomendado</span>
+                  </div>
+                  <span
+                    className={`text-xs font-mono font-bold px-2.5 py-0.5 border ${
+                      playersValidationError
+                        ? 'bg-red-950/60 border-red-700 text-red-300'
+                        : 'bg-[#111114] border-stone-700 text-[#F2EFE9]'
+                    }`}
+                  >
+                    Exibição Pública: {formattedPlayersPreview}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono text-stone-300 block uppercase font-bold">
+                      Mínimo de Jogadores <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={minPlayersInput}
+                      onChange={(e) => {
+                        setMinPlayersInput(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] tabular-nums focus:outline-none focus:border-red-600 font-bold"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono text-stone-300 block uppercase font-bold">
+                      Máximo de Jogadores <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={maxPlayersInput}
+                      onChange={(e) => {
+                        setMaxPlayersInput(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] tabular-nums focus:outline-none focus:border-red-600 font-bold"
+                    />
+                  </div>
+                </div>
+
+                {playersValidationError && (
+                  <div className="text-[11px] font-mono text-red-400 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{playersValidationError}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[10px] font-mono text-stone-500 mr-1 uppercase">Predefinições rápidas:</span>
+                  {PLAYER_PRESETS.map((preset) => {
+                    const isSelected =
+                      !playersValidationError &&
+                      safeMinPlayers === preset.min &&
+                      safeMaxPlayers === preset.max;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setMinPlayersInput(String(preset.min));
+                          setMaxPlayersInput(String(preset.max));
+                          setFormError(null);
+                        }}
+                        className={`px-2.5 py-1 text-[10px] font-mono border cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'border-red-600 bg-red-950/60 text-white font-bold'
+                            : 'border-stone-800 bg-[#111114] text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'victims' && (
+            <div className="space-y-6">
+              {uploadError && (
+                <div className="p-3 bg-red-950/80 border border-red-700 text-xs font-mono text-red-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
+
+              <input
+                type="file"
+                ref={victimPhotoInputRef}
+                accept="image/*"
+                onChange={handleVictimPhotoUpload}
+                className="hidden"
+              />
+
+              <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-xs font-mono text-red-400 font-bold uppercase flex items-center gap-2">
+                    <Users className="w-4 h-4" />
+                    <span>Gestão Dinâmica de Vítimas ({victims.length})</span>
+                  </div>
+                  <p className="text-xs font-mono text-stone-400 leading-relaxed">
+                    Registar vítimas é <strong className="text-stone-200">opcional</strong> e <strong className="text-stone-200">sem limite de quantidade</strong>. Adicione 0 vítimas (ex.: desaparecimentos ou fraudes), 1 vítima ou várias (ex.: serial killer, massacre ou homicídios múltiplos).
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {victims.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allCollapsed = victims.every((v) => v.id && collapsedVictims[v.id]);
+                        const next: Record<string, boolean> = {};
+                        victims.forEach((v) => {
+                          if (v.id) next[v.id] = !allCollapsed;
+                        });
+                        setCollapsedVictims(next);
+                      }}
+                      className="px-3 py-2 bg-[#111114] hover:bg-stone-800 border border-stone-700 text-xs font-mono text-stone-300 cursor-pointer transition-colors"
+                    >
+                      {victims.every((v) => v.id && collapsedVictims[v.id]) ? 'Expandir Todas' : 'Recolher Todas'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleAddVictim}
+                    className="flex items-center gap-2 px-4 py-2 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>+ Adicionar Vítima</span>
+                  </button>
+                </div>
+              </div>
+
+              {victims.length === 0 ? (
+                <div className="p-10 bg-[#0A0A0C] border border-dashed border-stone-800 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-full bg-[#111114] border border-stone-800 flex items-center justify-center mx-auto">
+                    <User className="w-5 h-5 text-stone-500" />
+                  </div>
+                  <div className="space-y-1.5 max-w-lg mx-auto">
+                    <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9] uppercase">
+                      Caso Sem Vítima Registada (Opcional)
+                    </h3>
+                    <p className="text-xs font-mono text-stone-400 leading-relaxed">
+                      Na página pública, o dossiê adaptará a ficha automaticamente sem apresentar campos de vítima vazios. Se esta investigação envolver uma ou mais vítimas, adicione-as abaixo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddVictim}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Adicionar Primeira Vítima</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {victims.map((vic, idx) => {
+                    const vId = vic.id || `vic-idx-${idx}`;
+                    const isCollapsed = Boolean(collapsedVictims[vId]);
+                    const isUploadingThisVictim = uploadingVictimId === vId;
+                    const ageValue =
+                      typeof vic.age === 'number' && Number.isFinite(vic.age) && vic.age > 0
+                        ? String(vic.age)
+                        : '';
+
+                    return (
+                      <div
+                        key={vId}
+                        className="bg-[#0A0A0C] border border-stone-800 overflow-hidden"
+                      >
+                        {/* Header da Vítima */}
+                        <div className="px-4 py-3 bg-[#111114] border-b border-stone-800 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="px-2 py-0.5 bg-red-950/60 border border-red-800 text-[10px] font-mono font-bold text-red-300 uppercase shrink-0 tabular-nums">
+                              Vítima #{String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="text-sm font-cinzel font-bold text-[#F2EFE9] truncate">
+                              {vic.name.trim() || 'Nova Vítima (por preencher)'}
+                            </span>
+                            {vic.occupation.trim() && (
+                              <span className="hidden sm:inline text-[11px] font-mono text-stone-400 truncate">
+                                · {vic.occupation}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveVictim(idx, 'up')}
+                              disabled={idx === 0}
+                              title="Mover vítima para cima"
+                              className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 border border-stone-800 cursor-pointer transition-colors"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveVictim(idx, 'down')}
+                              disabled={idx === victims.length - 1}
+                              title="Mover vítima para baixo"
+                              className="p-1.5 text-stone-400 hover:text-white disabled:opacity-30 hover:bg-stone-800 border border-stone-800 cursor-pointer transition-colors"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedVictims((prev) => ({ ...prev, [vId]: !prev[vId] }))
+                              }
+                              title={isCollapsed ? 'Expandir ficha' : 'Recolher ficha'}
+                              className="p-1.5 text-stone-400 hover:text-white hover:bg-stone-800 border border-stone-800 cursor-pointer transition-colors"
+                            >
+                              {isCollapsed ? (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVictim(vId)}
+                              title="Remover esta vítima"
+                              className="p-1.5 text-stone-400 hover:text-red-400 hover:bg-red-950/60 border border-stone-800 hover:border-red-800 cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="p-4 sm:p-5 space-y-4">
+                            {/* Identidade & Foto */}
+                            <div className="flex flex-col md:flex-row gap-5">
+                              {/* Foto da Vítima */}
+                              <div className="w-full md:w-52 shrink-0 space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-mono text-stone-400 uppercase font-bold">
+                                    Fotografia (Opcional)
+                                  </span>
+                                  {vic.photoUrl && (
+                                    <span
+                                      className={`text-[9px] font-mono font-bold px-1.5 py-0.5 border ${
+                                        isTemporaryLocalUploadUrl(vic.photoUrl)
+                                          ? 'bg-red-950/70 text-red-300 border-red-700'
+                                          : 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                                      }`}
+                                    >
+                                      {isTemporaryLocalUploadUrl(vic.photoUrl) ? 'LOCAL' : 'PÚBLICA'}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="w-28 h-32 md:w-full md:h-40 border border-stone-800 bg-[#111114] overflow-hidden flex items-center justify-center">
+                                  {vic.photoUrl ? (
+                                    <SafeImage
+                                      src={vic.photoUrl}
+                                      alt={vic.name || `Vítima ${idx + 1}`}
+                                      fallbackLabel="Sem foto"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-[10px] font-mono text-stone-500 text-center px-2">
+                                      Sem Fotografia
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isUploadingThisVictim}
+                                    onClick={() => {
+                                      setUploadingVictimId(vId);
+                                      victimPhotoInputRef.current?.click();
+                                    }}
+                                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-[#111114] hover:bg-stone-800 border border-stone-700 text-stone-200 font-mono text-[11px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    {isUploadingThisVictim ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Upload className="w-3 h-3" />
+                                    )}
+                                    <span>{isUploadingThisVictim ? 'A enviar...' : 'Carregar'}</span>
+                                  </button>
+
+                                  {vic.photoUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveVictimPhoto(vId)}
+                                      title="Apagar fotografia desta vítima"
+                                      className="px-2.5 py-1.5 bg-[#111114] hover:bg-red-950/60 text-red-400 border border-stone-700 hover:border-red-800 font-mono text-[11px] cursor-pointer transition-colors"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex gap-1.5">
+                                  <input
+                                    type="url"
+                                    value={victimUrlInputs[vId] || ''}
+                                    onChange={(e) =>
+                                      setVictimUrlInputs((prev) => ({
+                                        ...prev,
+                                        [vId]: e.target.value
+                                      }))
+                                    }
+                                    placeholder="https://... (foto)"
+                                    className="flex-1 min-w-0 bg-[#111114] border border-stone-800 px-2 py-1 text-[11px] font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyVictimUrl(vId)}
+                                    className="px-2 py-1 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-emerald-300 font-mono text-[10px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    OK
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Campos de Dados da Vítima */}
+                              <div className="flex-1 space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                                  <div className="sm:col-span-6 space-y-1">
+                                    <label className="text-[11px] font-mono text-stone-300 block font-bold">
+                                      Nome Completo <span className="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={vic.name}
+                                      onChange={(e) =>
+                                        handleUpdateVictimField(vId, 'name', e.target.value)
+                                      }
+                                      placeholder="Ex: Henrique Albuquerque"
+                                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600 font-bold"
+                                    />
+                                  </div>
+
+                                  <div className="sm:col-span-2 space-y-1">
+                                    <label className="text-[11px] font-mono text-stone-400 block">
+                                      Idade (Opc.)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={150}
+                                      value={ageValue}
+                                      onChange={(e) => {
+                                        const raw = e.target.value.trim();
+                                        handleUpdateVictimField(
+                                          vId,
+                                          'age',
+                                          raw === '' ? null : Math.max(0, Number(raw))
+                                        );
+                                      }}
+                                      placeholder="42"
+                                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                    />
+                                  </div>
+
+                                  <div className="sm:col-span-4 space-y-1">
+                                    <label className="text-[11px] font-mono text-stone-400 block">
+                                      Profissão / Ocupação
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={vic.occupation}
+                                      onChange={(e) =>
+                                        handleUpdateVictimField(vId, 'occupation', e.target.value)
+                                      }
+                                      placeholder="Ex: Advogado e Ex-Promotor"
+                                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-mono text-stone-400 flex items-center gap-1.5">
+                                      <Calendar className="w-3 h-3 text-red-400" />
+                                      <span>Data do Crime / Ocorrência (quando aplicável)</span>
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={vic.crimeDate || ''}
+                                      onChange={(e) =>
+                                        handleUpdateVictimField(vId, 'crimeDate', e.target.value)
+                                      }
+                                      placeholder="Ex: 14 de Outubro · 23h45"
+                                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                    />
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-mono text-stone-400 flex items-center gap-1.5">
+                                      <MapPin className="w-3 h-3 text-red-400" />
+                                      <span>Local Específico (quando aplicável)</span>
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={vic.location || ''}
+                                      onChange={(e) =>
+                                        handleUpdateVictimField(vId, 'location', e.target.value)
+                                      }
+                                      placeholder="Ex: Escritório Privado, Ala Norte"
+                                      className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-mono text-stone-300 block font-bold">
+                                    Circunstâncias da Morte / Ocorrência
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={vic.circumstances || ''}
+                                    onChange={(e) =>
+                                      handleUpdateVictimField(vId, 'circumstances', e.target.value)
+                                    }
+                                    placeholder="Ex: Encontrado no escritório trancado por dentro, sinais de envenenamento e ausência de arrombamento..."
+                                    className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-mono text-stone-400 block">
+                                    Biografia & Histórico Individual
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={vic.biography}
+                                    onChange={(e) =>
+                                      handleUpdateVictimField(vId, 'biography', e.target.value)
+                                    }
+                                    placeholder="Antecedentes pessoais, ligações com suspeitos e contexto relevante desta vítima..."
+                                    className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-red-600"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={handleAddVictim}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-xs font-mono font-bold text-[#F2EFE9] cursor-pointer transition-colors"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-red-400" />
+                      <span>+ Adicionar Outra Vítima</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1039,95 +1718,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* 2. Fotografia da Vítima */}
-              <div className="space-y-3 p-5 bg-[#0A0A0C] border border-stone-800">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2">
-                  <div className="flex items-center gap-2 text-xs font-mono text-stone-200 font-bold uppercase">
-                    <User className="w-4 h-4 text-red-400" />
-                    <span>Fotografia da Vítima</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {victimPhotoUrl && (
-                      <span
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
-                          isTemporaryLocalUploadUrl(victimPhotoUrl)
-                            ? 'bg-red-950/70 text-red-300 border-red-700'
-                            : 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
-                        }`}
-                      >
-                        {isTemporaryLocalUploadUrl(victimPhotoUrl) ? 'TEMPORÁRIO' : 'PÚBLICO'}
-                      </span>
-                    )}
-                    <span className="text-[10px] font-mono text-stone-400">Opcional · Ficha forense</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="w-20 h-24 border border-stone-700 bg-[#111114] overflow-hidden flex items-center justify-center shrink-0">
-                    {victimPhotoUrl ? (
-                      <SafeImage
-                        src={victimPhotoUrl}
-                        alt="Vítima"
-                        fallbackLabel="Vítima"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[10px] font-mono text-stone-500 text-center px-1">Sem Foto</span>
-                    )}
-                  </div>
-
-                  <div className="flex-1 space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <input
-                        type="file"
-                        ref={victimPhotoInputRef}
-                        accept="image/*"
-                        onChange={handleVictimPhotoUpload}
-                        className="hidden"
-                      />
-                      <button
-                        onClick={() => victimPhotoInputRef.current?.click()}
-                        type="button"
-                        disabled={isUploadingVictim}
-                        className="flex items-center gap-2 px-3.5 py-2 bg-[#111114] hover:bg-stone-800 border border-stone-700 text-stone-200 font-mono text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        {isUploadingVictim ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                        <span>{isUploadingVictim ? 'A enviar...' : 'Carregar Foto da Vítima'}</span>
-                      </button>
-
-                      {victimPhotoUrl && (
-                        <button
-                          onClick={handleRemoveVictimPhoto}
-                          type="button"
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#111114] hover:bg-red-950/60 text-red-400 border border-stone-700 hover:border-red-800 font-mono text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Apagar Foto da Vítima</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="url"
-                        value={victimUrlInput}
-                        onChange={(e) => setVictimUrlInput(e.target.value)}
-                        placeholder="Ou colar link directo https://... da foto da vítima"
-                        className="flex-1 bg-[#111114] border border-stone-800 px-3 py-1.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-emerald-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleApplyVictimUrl}
-                        className="px-3 py-1.5 bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-emerald-300 font-mono text-xs font-bold transition-colors cursor-pointer shrink-0"
-                      >
-                        Aplicar Link
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Fotografias de Apresentação */}
+              {/* 2. Fotografias de Apresentação */}
               <div className="space-y-4 p-5 bg-[#0A0A0C] border border-stone-800">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2">
                   <div className="flex items-center gap-2 text-xs font-mono text-stone-200 font-bold uppercase">
@@ -1634,7 +2225,21 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 </div>
                 <div className="flex items-center gap-2 text-emerald-400 tabular-nums">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Preço: {priceKz.toLocaleString('pt-AO')} Kz · Dificuldade: {difficulty}</span>
+                  <span>
+                    Preço: {priceKz.toLocaleString('pt-AO')} Kz · Dificuldade: {difficulty} · Jogadores: {formattedPlayersPreview}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    Vítimas:{' '}
+                    {victims.length === 0
+                      ? '0 (Caso sem vítima fatal registada)'
+                      : `${victims.length} ${victims.length === 1 ? 'vítima' : 'vítimas'} (${victims
+                          .map((v) => v.name.trim() || 'Por preencher')
+                          .slice(0, 3)
+                          .join(', ')}${victims.length > 3 ? '...' : ''})`}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 text-emerald-400">
                   <CheckCircle2 className="w-4 h-4" />
@@ -1677,7 +2282,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             <button
               onClick={() => handleSaveWithStatus(status === 'RASCUNHO' ? 'EM_REVISAO' : status)}
               type="button"
-              disabled={isUploadingCover || isUploadingVictim || isUploadingPhoto}
+              disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
               className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 bg-[#16161B] hover:bg-stone-800 disabled:opacity-50 text-[#F2EFE9] text-xs font-mono font-bold transition-colors cursor-pointer border border-stone-600"
             >
               <Save className="w-4 h-4 text-stone-400" />
@@ -1687,7 +2292,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
             <button
               onClick={() => handleSaveWithStatus('PUBLICADO')}
               type="button"
-              disabled={isUploadingCover || isUploadingVictim || isUploadingPhoto}
+              disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-red-700 hover:bg-red-600 active:bg-red-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
             >
               <Check className="w-4 h-4" />

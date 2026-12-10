@@ -5,7 +5,13 @@ import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
 import { RatingBadge } from './StarRating';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
-import { getCategoryStyle, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
+import {
+  getCategoryStyle,
+  getCaseVictims,
+  getDifficultyCardStyle,
+  formatCasePlayers,
+  normalizeCaseCategory
+} from '../utils/caseStyles';
 import {
   ArrowRight,
   Bookmark,
@@ -24,8 +30,16 @@ import {
   RectangleVertical,
   Sparkles,
   User,
+  Users,
   SlidersHorizontal
 } from 'lucide-react';
+
+function getVictimSummaryText(caseItem: ColdCaseItem): string | null {
+  const victims = getCaseVictims(caseItem);
+  if (victims.length === 0) return null;
+  if (victims.length === 1) return victims[0].name;
+  return `${victims.length} vítimas (${victims[0].name} +${victims.length - 1})`;
+}
 
 export type ArchiveViewMode =
   | 'folder-grid'
@@ -318,6 +332,10 @@ export const ArchiveCarouselView: React.FC<ArchiveModeCommonProps> = ({
                     <Clock className="w-3.5 h-3.5 text-stone-400" />
                     <span>{current.estimatedDuration}</span>
                   </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{formatCasePlayers(current)}</span>
+                  </span>
                   {current.crimeDate && (
                     <span className="inline-flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-stone-400" />
@@ -587,17 +605,29 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
                     }`}
                   >
                     <div className="overflow-hidden flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-stone-300 border-t border-stone-800/80 pt-1.5">
-                      <span className="inline-flex items-center gap-1">
-                        <User className="w-3 h-3 shrink-0" style={{ color: catStyle.color }} />
-                        <span>Vítima: {item.victim?.name || 'Confidencial'}</span>
-                      </span>
+                      {(() => {
+                        const vicSummary = getVictimSummaryText(item);
+                        const victimCount = getCaseVictims(item).length;
+                        if (!vicSummary) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1">
+                            <User className="w-3 h-3 shrink-0" style={{ color: catStyle.color }} />
+                            <span>
+                              {victimCount > 1 ? 'Vítimas:' : 'Vítima:'} {vicSummary}
+                            </span>
+                          </span>
+                        );
+                      })()}
                       {item.crimeDate && (
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="w-3 h-3 text-stone-400 shrink-0" />
                           <span>{item.crimeDate}</span>
                         </span>
                       )}
-                      <span>{item.playerCount}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="w-3 h-3 text-amber-400 shrink-0" />
+                        <span>{formatCasePlayers(item)}</span>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -652,9 +682,17 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
                 >
                   <p className="leading-relaxed">{item.shortSummary}</p>
                   <div className="flex flex-wrap gap-3 text-[11px] font-mono text-stone-400">
-                    <span>Vítima: {item.victim?.name}</span>
+                    {(() => {
+                      const vicSummary = getVictimSummaryText(item);
+                      const victimCount = getCaseVictims(item).length;
+                      return vicSummary ? (
+                        <span>
+                          {victimCount > 1 ? 'Vítimas:' : 'Vítima:'} {vicSummary}
+                        </span>
+                      ) : null;
+                    })()}
                     {item.crimeDate && <span>Data: {item.crimeDate}</span>}
-                    <span>{item.playerCount}</span>
+                    <span>{formatCasePlayers(item)}</span>
                   </div>
                 </div>
               )}
@@ -714,9 +752,11 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
 
           <dl className="grid grid-cols-2 gap-2.5 pt-2 border-t border-stone-800 text-[11px] font-mono">
             <div>
-              <dt className="text-stone-500 uppercase">Vítima</dt>
+              <dt className="text-stone-500 uppercase">
+                {getCaseVictims(activeCase).length > 1 ? 'Vítimas' : 'Vítima'}
+              </dt>
               <dd className="text-stone-200 font-semibold truncate">
-                {activeCase.victim?.name || 'Desconhecida'}
+                {getVictimSummaryText(activeCase) || 'Não aplicável'}
               </dd>
             </div>
             <div>
@@ -733,7 +773,9 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
             </div>
             <div>
               <dt className="text-stone-500 uppercase">Jogadores</dt>
-              <dd className="text-stone-200 font-semibold truncate">{activeCase.playerCount}</dd>
+              <dd className="text-stone-200 font-semibold truncate">
+                {formatCasePlayers(activeCase)}
+              </dd>
             </div>
           </dl>
 
@@ -877,8 +919,9 @@ export const ArchiveModernGridView: React.FC<ArchiveModeCommonProps> = ({
                     <MapPin className={`w-3 h-3 shrink-0 ${isAngola ? 'text-emerald-400' : 'text-red-400'}`} />
                     <span className="truncate">{item.location || item.countryRegion}</span>
                   </span>
-                  <span className={isAngola ? 'text-emerald-400 font-bold shrink-0' : 'text-stone-500 shrink-0'}>
-                    {isAngola ? 'Angola' : item.countryRegion || 'Internacional'}
+                  <span className="inline-flex items-center gap-1 text-stone-300 shrink-0">
+                    <Users className="w-3 h-3 text-amber-400/90 shrink-0" />
+                    <span>{formatCasePlayers(item)}</span>
                   </span>
                 </div>
 
@@ -982,8 +1025,9 @@ export const ArchiveMagazineGridView: React.FC<ArchiveModeCommonProps> = ({
             <div className="p-4 pt-3 space-y-3 bg-[#0D0E13] border-t border-stone-800/80">
               <div className="flex items-center justify-between gap-2">
                 <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
-                <span className="text-[11px] font-mono text-stone-400 truncate max-w-[130px]">
-                  {item.location || item.countryRegion}
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-stone-300 truncate max-w-[140px]">
+                  <Users className="w-3 h-3 text-amber-400/90 shrink-0" />
+                  <span className="truncate">{formatCasePlayers(item)}</span>
                 </span>
               </div>
 
@@ -1080,9 +1124,15 @@ export const ArchiveImmersiveGridView: React.FC<ArchiveModeCommonProps> = ({
                 {item.shortSummary}
               </p>
 
-              <div className="flex items-center gap-2 text-[11px] font-mono text-stone-300">
-                <MapPin className={`w-3 h-3 shrink-0 ${isAngola ? 'text-emerald-400' : 'text-red-400'}`} />
-                <span className="truncate">{item.location || item.countryRegion}</span>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-stone-300">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <MapPin className={`w-3 h-3 shrink-0 ${isAngola ? 'text-emerald-400' : 'text-red-400'}`} />
+                  <span className="truncate">{item.location || item.countryRegion}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-stone-200 shrink-0">
+                  <Users className="w-3 h-3 text-amber-400/90 shrink-0" />
+                  <span>{formatCasePlayers(item)}</span>
+                </span>
               </div>
 
               <div className="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
@@ -1307,6 +1357,10 @@ export const ArchiveCompactListView: React.FC<ArchiveCompactListViewProps> = ({
                     <span className="hidden xl:inline-flex items-center gap-1 max-w-[130px]">
                       <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span className="truncate">{item.location || item.countryRegion}</span>
+                    </span>
+                    <span className="hidden md:inline-flex items-center gap-1 text-stone-300">
+                      <Users className="w-3 h-3 text-amber-400/90 shrink-0" />
+                      <span>{formatCasePlayers(item)}</span>
                     </span>
                     <RatingBadge average={item.ratingAverage} count={item.ratingCount} compact />
                     <PriceDisplay priceKz={item.priceKz} size="sm" />

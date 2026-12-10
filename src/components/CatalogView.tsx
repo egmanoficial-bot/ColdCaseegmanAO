@@ -32,7 +32,7 @@ import {
   ArchiveImmersiveGridView,
   ArchiveCompactListView
 } from './ArchiveViewModes';
-import { getCategoryStyle, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
+import { getCategoryStyle, getCaseVictims, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 const VIEW_MODE_STORAGE_KEY = 'coldcase_archive_view_mode_v2';
@@ -398,7 +398,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
             c.title,
             c.subtitle,
             c.caseNumber,
-            c.victim?.name,
+            ...getCaseVictims(c).flatMap((v) => [
+              v.name,
+              v.occupation,
+              v.location,
+              v.circumstances,
+              v.crimeDate
+            ]),
             c.shortSummary,
             c.fullDescription,
             c.location,

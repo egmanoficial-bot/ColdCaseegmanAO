@@ -4,12 +4,14 @@ import {
   ArrowRight,
   MapPin,
   CheckCheck,
-  Bookmark
+  Bookmark,
+  Users
 } from 'lucide-react';
 import { SafeImage } from './SafeImage';
 import { CaseVisitorMark } from '../services/visitorProgress';
 import { RatingBadge } from './StarRating';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
+import { formatCasePlayers, getCaseVictims } from '../utils/caseStyles';
 
 interface CaseFolderCardProps {
   caseItem: ColdCaseItem;
@@ -133,8 +135,20 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
       <div className="px-5 pb-5 pt-3 space-y-3.5 border-t border-stone-800/75">
         <div className="flex items-end justify-between gap-2 text-xs">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <DifficultyPlate difficulty={caseItem.difficulty} size="xs" showLevelBars />
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-stone-400">
+                <Users className="w-3 h-3 text-amber-400/90 shrink-0" />
+                <span>{formatCasePlayers(caseItem)}</span>
+              </span>
+              {(() => {
+                const victimCount = getCaseVictims(caseItem).length;
+                return victimCount > 1 ? (
+                  <span className="text-[11px] font-mono text-red-400 font-semibold">
+                    · {victimCount} vítimas
+                  </span>
+                ) : null;
+              })()}
             </div>
 
             <div>

@@ -4,21 +4,30 @@ export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 
 
 export const CASE_CATEGORIES = [
   'Homicídio',
+  'Assassinato em Série (Serial Killer)',
+  'Assassinato em Massa / Massacre',
+  'Homicídios Múltiplos',
   'Desaparecimento',
+  'Desaparecimento Suspeito',
+  'Sequestro',
+  'Crime Passional',
   'Fraude & Roubo',
   'Conspiração',
-  'Crime Passional',
-  'Sequestro',
-  'Sobrenatural & Paranormal'
+  'Sobrenatural & Paranormal',
+  'Outros Crimes & Investigações Especiais'
 ] as const;
 
 export type CaseCategory = (typeof CASE_CATEGORIES)[number];
 
 export interface VictimProfile {
+  id?: string;
   name: string;
-  age: number;
+  age?: number | null;
   occupation: string;
   biography: string;
+  circumstances?: string;
+  crimeDate?: string;
+  location?: string;
   photoUrl?: string;
 }
 
@@ -62,8 +71,9 @@ export interface ColdCaseItem {
   featured: boolean;
   coverImage: string;
   
-  // Victim info
+  // Victim info (victim kept for backward compatibility; victims supports 0, 1 or N victims)
   victim: VictimProfile;
+  victims?: VictimProfile[];
 
   // Crime context
   countryRegion?: string; // ex: "Angola", "Portugal", "Reino Unido", "Internacional"
@@ -75,7 +85,9 @@ export interface ColdCaseItem {
   // Game parameters
   difficulty: CaseDifficulty;
   estimatedDuration: string; // ex: "90 - 120 min"
-  playerCount: string; // ex: "1 - 4 Jogadores"
+  playerCount: string; // ex: "2–6 jogadores"
+  minPlayers?: number;
+  maxPlayers?: number;
   priceKz: number; // ex: 3500
 
   // Public teaser evidence & investigation documents

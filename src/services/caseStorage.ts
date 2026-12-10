@@ -17,8 +17,13 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
 import { INITIAL_CASES } from '../data/initialCases';
-import { CASE_CATEGORIES, AdminUser, CaseDifficulty, ColdCaseItem, ConfidentialVault, PublicationStatus } from '../types/case';
-import { normalizeCaseCategory } from '../utils/caseStyles';
+import { CASE_CATEGORIES, AdminUser, CaseDifficulty, ColdCaseItem, ConfidentialVault, PublicationStatus, VictimProfile } from '../types/case';
+import {
+  formatPlayersLabel,
+  isNeutralPlaceholderVictimName,
+  normalizeCaseCategory,
+  parsePlayerRange
+} from '../utils/caseStyles';
 
 export { INITIAL_CASES };
 
@@ -84,6 +89,45 @@ function normalizeCaseDifficulty(raw: unknown): CaseDifficulty {
   if (lower === 'pericial') return 'Pericial';
   if (lower === 'normal' || lower === 'intermédio' || lower === 'intermedio') return 'Intermédio';
   return 'Intermédio';
+}
+
+function normalizeSingleVictim(raw: unknown, idx = 0): VictimProfile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Record<string, unknown>;
+  const name = typeof v.name === 'string' ? v.name.trim().slice(0, 140) : '';
+  if (!name || isNeutralPlaceholderVictimName(name)) {
+    return null;
+  }
+  const rawAge = typeof v.age === 'number' && Number.isFinite(v.age) ? Math.round(v.age) : null;
+  const age = rawAge !== null && rawAge > 0 ? Math.min(130, rawAge) : null;
+
+  return {
+    id:
+      typeof v.id === 'string' && v.id.trim()
+        ? v.id.trim().slice(0, 80)
+        : `victim-${idx + 1}`,
+    name,
+    age,
+    occupation: typeof v.occupation === 'string' ? v.occupation.trim().slice(0, 140) : '',
+    biography: typeof v.biography === 'string' ? v.biography.trim().slice(0, 3000) : '',
+    circumstances: typeof v.circumstances === 'string' ? v.circumstances.trim().slice(0, 2000) : '',
+    crimeDate: typeof v.crimeDate === 'string' ? v.crimeDate.trim().slice(0, 120) : '',
+    location: typeof v.location === 'string' ? v.location.trim().slice(0, 200) : '',
+    photoUrl: normalizeImageUrl(v.photoUrl)
+  };
+}
+
+function extractNormalizedVictims(data: {
+  victims?: unknown;
+  victim?: unknown;
+}): VictimProfile[] {
+  if (Array.isArray(data.victims)) {
+    return data.victims
+      .map((entry, idx) => normalizeSingleVictim(entry, idx))
+      .filter((entry): entry is VictimProfile => entry !== null);
+  }
+  const legacySingle = normalizeSingleVictim(data.victim, 0);
+  return legacySingle ? [legacySingle] : [];
 }
 
 class CaseStorageService {
@@ -153,10 +197,23 @@ class CaseStorageService {
   }
 
   private mapFirestoreDocToCase(id: string, data: Record<string, unknown>): ColdCaseItem {
-    const rawVictim = (data.victim && typeof data.victim === 'object' ? data.victim : {}) as Record<
-      string,
-      unknown
-    >;
+    const victims = extractNormalizedVictims({
+      victims: data.victims,
+      victim: data.victim
+    });
+    const primaryVictim: VictimProfile = victims[0] || {
+      name: 'Sem vítima fatal registada',
+      age: null,
+      occupation: '',
+      biography: '',
+      photoUrl: ''
+    };
+    const parsedPlayers = parsePlayerRange(data.playerCount, data.minPlayers, data.maxPlayers);
+    const formattedPlayers = formatPlayersLabel(
+      parsedPlayers.minPlayers,
+      parsedPlayers.maxPlayers,
+      typeof data.playerCount === 'string' ? data.playerCount : undefined
+    );
     const pdfSummary = (
       data.pdfSummary && typeof data.pdfSummary === 'object' ? data.pdfSummary : {}
     ) as Record<string, unknown>;
@@ -171,13 +228,8 @@ class CaseStorageService {
       status: (data.status as PublicationStatus) || 'RASCUNHO',
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
-      victim: {
-        name: String(rawVictim.name || 'Desconhecido'),
-        age: typeof rawVictim.age === 'number' ? rawVictim.age : 40,
-        occupation: String(rawVictim.occupation || ''),
-        biography: String(rawVictim.biography || ''),
-        photoUrl: normalizeImageUrl(rawVictim.photoUrl)
-      },
+      victim: primaryVictim,
+      victims,
       countryRegion: String(data.countryRegion || 'Internacional'),
       location: String(data.location || ''),
       crimeDate: String(data.crimeDate || ''),
@@ -185,7 +237,9 @@ class CaseStorageService {
       fullDescription: String(data.fullDescription || ''),
       difficulty: normalizeCaseDifficulty(data.difficulty),
       estimatedDuration: String(data.estimatedDuration || '90 - 120 min'),
-      playerCount: String(data.playerCount || '1 - 4 Jogadores'),
+      playerCount: formattedPlayers,
+      minPlayers: parsedPlayers.minPlayers,
+      maxPlayers: parsedPlayers.maxPlayers,
       priceKz: typeof data.priceKz === 'number' ? data.priceKz : 2500,
       evidenceImages: Array.isArray(data.evidenceImages) ? data.evidenceImages : [],
       investigationDocs: Array.isArray(data.investigationDocs) ? data.investigationDocs : [],
@@ -668,6 +722,29 @@ class CaseStorageService {
     data: Omit<ColdCaseItem, 'id' | 'createdAt' | 'updatedAt'>,
     createdAtValue: unknown
   ) {
+    const normalizedVictims = extractNormalizedVictims({
+      victims: data.victims,
+      victim: data.victim
+    }).map((v, idx) => ({
+      id: v.id || `victim-${idx + 1}`,
+      name: v.name.slice(0, 140),
+      age: typeof v.age === 'number' && v.age > 0 ? Math.min(130, Math.round(v.age)) : null,
+      occupation: String(v.occupation || '').slice(0, 140),
+      biography: String(v.biography || '').slice(0, 3000),
+      circumstances: String(v.circumstances || '').slice(0, 2000),
+      crimeDate: String(v.crimeDate || '').slice(0, 120),
+      location: String(v.location || '').slice(0, 200),
+      photoUrl: normalizeImageUrl(v.photoUrl)
+    }));
+
+    const primaryVictim = normalizedVictims[0];
+    const parsedPlayers = parsePlayerRange(data.playerCount, data.minPlayers, data.maxPlayers);
+    const formattedPlayerCount = formatPlayersLabel(
+      parsedPlayers.minPlayers,
+      parsedPlayers.maxPlayers,
+      data.playerCount
+    );
+
     return {
       id: caseId,
       caseNumber: String(data.caseNumber || 'CASO #0001').slice(0, 40),
@@ -677,13 +754,22 @@ class CaseStorageService {
       status: data.status,
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
-      victim: {
-        name: String(data.victim?.name || 'Desconhecido').slice(0, 140),
-        age: Math.max(0, Math.min(130, Math.round(Number(data.victim?.age) || 40))),
-        occupation: String(data.victim?.occupation || '').slice(0, 140),
-        biography: String(data.victim?.biography || '').slice(0, 2000),
-        photoUrl: normalizeImageUrl(data.victim?.photoUrl)
-      },
+      victim: primaryVictim
+        ? {
+            name: primaryVictim.name.slice(0, 140),
+            age: primaryVictim.age ?? 0,
+            occupation: primaryVictim.occupation.slice(0, 140),
+            biography: primaryVictim.biography.slice(0, 2000),
+            photoUrl: primaryVictim.photoUrl || ''
+          }
+        : {
+            name: 'Sem vítima fatal registada',
+            age: 0,
+            occupation: '',
+            biography: '',
+            photoUrl: ''
+          },
+      victims: normalizedVictims,
       countryRegion: String(data.countryRegion || 'Internacional').slice(0, 80),
       location: String(data.location || '').slice(0, 200),
       crimeDate: String(data.crimeDate || '').slice(0, 120),
@@ -691,7 +777,9 @@ class CaseStorageService {
       fullDescription: String(data.fullDescription || '').slice(0, 6000),
       difficulty: normalizeCaseDifficulty(data.difficulty),
       estimatedDuration: String(data.estimatedDuration || '90 - 120 min').slice(0, 80),
-      playerCount: String(data.playerCount || '1 - 4 Jogadores').slice(0, 100),
+      playerCount: formattedPlayerCount.slice(0, 100),
+      minPlayers: parsedPlayers.minPlayers,
+      maxPlayers: parsedPlayers.maxPlayers,
       priceKz: Math.max(0, Math.min(10000000, Math.round(Number(data.priceKz) || 2500))),
       evidenceImages: (data.evidenceImages || []).slice(0, 40).map((img, idx) => ({
         id: String(img.id || `ev-${Date.now()}-${idx}`).slice(0, 80),
@@ -794,10 +882,13 @@ class CaseStorageService {
       const mergedInput: Omit<ColdCaseItem, 'id' | 'createdAt' | 'updatedAt'> = {
         ...existingCase,
         ...updates,
-        victim: {
-          ...existingCase.victim,
-          ...(updates.victim || {})
-        },
+        victims: updates.victims !== undefined ? updates.victims : existingCase.victims,
+        victim: updates.victim
+          ? {
+              ...existingCase.victim,
+              ...updates.victim
+            }
+          : existingCase.victim,
         vault: updates.vault || existingCase.vault
       };
 
@@ -924,6 +1015,13 @@ class CaseStorageService {
         if (typeof data.coverImage === 'string') urlsToClean.push(data.coverImage);
         const victim = (data.victim || {}) as Record<string, unknown>;
         if (typeof victim.photoUrl === 'string') urlsToClean.push(victim.photoUrl);
+        if (Array.isArray(data.victims)) {
+          for (const v of data.victims) {
+            if (v && typeof v === 'object' && typeof (v as { photoUrl?: unknown }).photoUrl === 'string') {
+              urlsToClean.push((v as { photoUrl: string }).photoUrl);
+            }
+          }
+        }
         if (Array.isArray(data.evidenceImages)) {
           for (const img of data.evidenceImages) {
             if (img && typeof img.imageUrl === 'string') urlsToClean.push(img.imageUrl);

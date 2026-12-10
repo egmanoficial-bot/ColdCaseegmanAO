@@ -19,7 +19,9 @@ import {
   AlertTriangle,
   Share2,
   Copy,
-  Home
+  Home,
+  Users,
+  Calendar
 } from 'lucide-react';
 import { RatingBadge, CaseRatingBox } from './StarRating';
 import { CaseCommentsSection } from './CaseCommentsSection';
@@ -27,6 +29,7 @@ import { useVisitorMarks } from '../services/visitorProgress';
 import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
+import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -226,17 +229,27 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           </div>
         </div>
 
-        {/* Faixa de 3 Colunas: Dificuldade · Local · Preço */}
-        <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-800/90 bg-[#0D0D11] border-t border-stone-800/90">
+        {/* Faixa de 4 Colunas: Dificuldade · Jogadores · Local · Preço */}
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-800/90 bg-[#0D0D11] border-t border-stone-800/90">
           <div className="px-6 py-4 flex items-center justify-between sm:block space-y-1.5">
             <dt className="text-[11px] font-mono uppercase tracking-wider text-stone-500">
               Dificuldade
             </dt>
             <dd className="flex items-center gap-2.5 font-mono text-sm">
               <DifficultyPlate difficulty={caseItem.difficulty} size="md" showLevelBars />
-              <span className="text-xs text-stone-400 hidden lg:inline">
+              <span className="text-xs text-stone-400 hidden xl:inline">
                 ({caseItem.estimatedDuration})
               </span>
+            </dd>
+          </div>
+
+          <div className="px-6 py-4 flex items-center justify-between sm:block space-y-1">
+            <dt className="text-[11px] font-mono uppercase tracking-wider text-stone-500">
+              Jogadores
+            </dt>
+            <dd className="flex items-center gap-2 font-mono text-sm text-[#F2EFE9]">
+              <Users className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-bold">{formatCasePlayers(caseItem)}</span>
             </dd>
           </div>
 
@@ -344,76 +357,269 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
 
         {/* Conteúdo do Separador Activo */}
         <div className="p-6 sm:p-8 space-y-8">
-          {activeTab === 'descricao' && (
-            <div className="space-y-8">
-              <div className="space-y-3">
-                <h2 className="text-xl font-cinzel font-bold text-[#F2EFE9]">
-                  Sobre o Caso
-                </h2>
-                <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-3xl">
-                  {caseItem.fullDescription}
-                </p>
-              </div>
+          {activeTab === 'descricao' && (() => {
+            const caseVictims = getCaseVictims(caseItem);
+            const playersLabel = formatCasePlayers(caseItem);
 
-              {/* Ficha Forense da Vítima e Parâmetros do Inquérito */}
-              <div className="border-t border-stone-800 pt-7 space-y-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
-                    Ficha Forense da Vítima
-                  </h3>
-                  <span className="text-xs font-mono text-stone-400">
-                    {caseItem.crimeDate}
-                  </span>
+            return (
+              <div className="space-y-8">
+                <div className="space-y-3">
+                  <h2 className="text-xl font-cinzel font-bold text-[#F2EFE9]">
+                    Sobre o Caso
+                  </h2>
+                  <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-3xl">
+                    {caseItem.fullDescription}
+                  </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-6 items-start">
-                  {caseItem.victim.photoUrl && (
-                    <div className="w-28 h-36 shrink-0 border border-stone-700 overflow-hidden p-1 bg-[#18181E]">
-                      <SafeImage
-                        src={caseItem.victim.photoUrl}
-                        alt={caseItem.victim.name}
-                        fallbackLabel="Vítima"
-                        className="w-full h-full object-cover grayscale contrast-125"
-                      />
-                    </div>
-                  )}
+                {/* Secção Adaptativa de Vítimas (0, 1 ou Múltiplas Vítimas) */}
+                {caseVictims.length === 1 && (() => {
+                  const v = caseVictims[0];
+                  const ageText = formatVictimAge(v.age);
+                  return (
+                    <div className="border-t border-stone-800 pt-7 space-y-5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+                          Ficha Forense da Vítima
+                        </h3>
+                        {(v.crimeDate || caseItem.crimeDate) && (
+                          <span className="text-xs font-mono text-stone-400">
+                            {v.crimeDate || caseItem.crimeDate}
+                          </span>
+                        )}
+                      </div>
 
-                  <dl className="flex-1 w-full divide-y divide-stone-800 border-t border-b border-stone-800 text-xs font-mono">
-                    <div className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-stone-500 uppercase">Vítima</dt>
-                      <dd className="text-[#F2EFE9] font-bold text-right">
-                        {caseItem.victim.name} ({caseItem.victim.age} anos)
-                      </dd>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-stone-500 uppercase">Ocupação</dt>
-                      <dd className="text-stone-300 text-right">{caseItem.victim.occupation}</dd>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-stone-500 uppercase">Região</dt>
-                      <dd className="text-stone-300 text-right">
-                        {caseItem.countryRegion || 'Internacional'} · {caseItem.location}
-                      </dd>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-stone-500 uppercase">Participantes</dt>
-                      <dd className="text-stone-300 text-right">{caseItem.playerCount}</dd>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-stone-500 uppercase">Duração Estimada</dt>
-                      <dd className="text-stone-300 text-right tabular-nums">
-                        {caseItem.estimatedDuration}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+                      <div className="flex flex-col sm:flex-row gap-6 items-start">
+                        {v.photoUrl && (
+                          <div className="w-28 h-36 shrink-0 border border-stone-700 overflow-hidden p-1 bg-[#18181E]">
+                            <SafeImage
+                              src={v.photoUrl}
+                              alt={v.name}
+                              fallbackLabel="Vítima"
+                              className="w-full h-full object-cover grayscale contrast-125"
+                            />
+                          </div>
+                        )}
 
-                <p className="text-sm text-stone-300 leading-relaxed max-w-3xl">
-                  {caseItem.victim.biography}
-                </p>
+                        <dl className="flex-1 w-full divide-y divide-stone-800 border-t border-b border-stone-800 text-xs font-mono">
+                          <div className="py-2.5 flex justify-between gap-4">
+                            <dt className="text-stone-500 uppercase">Vítima</dt>
+                            <dd className="text-[#F2EFE9] font-bold text-right">
+                              {v.name}
+                              {ageText ? ` (${ageText})` : ''}
+                            </dd>
+                          </div>
+                          {v.occupation && (
+                            <div className="py-2.5 flex justify-between gap-4">
+                              <dt className="text-stone-500 uppercase">Ocupação</dt>
+                              <dd className="text-stone-300 text-right">{v.occupation}</dd>
+                            </div>
+                          )}
+                          {v.location && (
+                            <div className="py-2.5 flex justify-between gap-4">
+                              <dt className="text-stone-500 uppercase">Local da Ocorrência</dt>
+                              <dd className="text-stone-300 text-right">{v.location}</dd>
+                            </div>
+                          )}
+                          <div className="py-2.5 flex justify-between gap-4">
+                            <dt className="text-stone-500 uppercase">Região do Caso</dt>
+                            <dd className="text-stone-300 text-right">
+                              {caseItem.countryRegion || 'Internacional'} · {caseItem.location}
+                            </dd>
+                          </div>
+                          <div className="py-2.5 flex justify-between gap-4">
+                            <dt className="text-stone-500 uppercase">Participantes</dt>
+                            <dd className="text-stone-300 text-right">{playersLabel}</dd>
+                          </div>
+                          <div className="py-2.5 flex justify-between gap-4">
+                            <dt className="text-stone-500 uppercase">Duração Estimada</dt>
+                            <dd className="text-stone-300 text-right tabular-nums">
+                              {caseItem.estimatedDuration}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+
+                      {v.circumstances && (
+                        <div className="p-4 bg-[#0B0B0E] border border-stone-800/90 space-y-1.5">
+                          <div className="text-[11px] font-mono uppercase tracking-wider text-red-400 font-bold">
+                            Circunstâncias da Morte / Ocorrência
+                          </div>
+                          <p className="text-sm text-stone-300 leading-relaxed">
+                            {v.circumstances}
+                          </p>
+                        </div>
+                      )}
+
+                      {v.biography && (
+                        <p className="text-sm text-stone-300 leading-relaxed max-w-3xl">
+                          {v.biography}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {caseVictims.length > 1 && (
+                  <div className="border-t border-stone-800 pt-7 space-y-6">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono uppercase tracking-widest text-red-500 font-bold">
+                          Registo Individual das Pessoas Envolvidas
+                        </div>
+                        <h3 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+                          Vítimas do Caso ({caseVictims.length})
+                        </h3>
+                      </div>
+                      <span className="text-xs font-mono text-stone-400">
+                        {caseItem.crimeDate}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {caseVictims.map((v, idx) => {
+                        const ageText = formatVictimAge(v.age);
+                        return (
+                          <article
+                            key={v.id || `${v.name}-${idx}`}
+                            className="border border-stone-800 bg-[#0B0B0F] p-5 flex flex-col justify-between gap-4"
+                          >
+                            <div className="space-y-4">
+                              <div className="flex items-start gap-4">
+                                {v.photoUrl && (
+                                  <div className="w-20 h-24 shrink-0 border border-stone-700 overflow-hidden p-0.5 bg-[#18181E]">
+                                    <SafeImage
+                                      src={v.photoUrl}
+                                      alt={v.name}
+                                      fallbackLabel={`#${idx + 1}`}
+                                      className="w-full h-full object-cover grayscale contrast-125"
+                                    />
+                                  </div>
+                                )}
+
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 bg-red-950/60 border border-red-800/80 text-[10px] font-mono font-bold text-red-300 uppercase tabular-nums">
+                                      Vítima #{String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    {ageText && (
+                                      <span className="text-[11px] font-mono text-stone-400">
+                                        {ageText}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <h4 className="text-base font-cinzel font-bold text-[#F2EFE9] leading-snug">
+                                    {v.name}
+                                  </h4>
+
+                                  {v.occupation && (
+                                    <p className="text-xs font-mono text-stone-400">
+                                      {v.occupation}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              {(v.crimeDate || v.location) && (
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-stone-800/80 text-[11px] font-mono text-stone-400">
+                                  {v.crimeDate && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <Calendar className="w-3 h-3 text-red-400 shrink-0" />
+                                      <span>{v.crimeDate}</span>
+                                    </span>
+                                  )}
+                                  {v.location && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                                      <span>{v.location}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {v.circumstances && (
+                                <div className="p-3 bg-[#111117] border border-stone-800/80 space-y-1">
+                                  <div className="text-[10px] font-mono uppercase tracking-wider text-red-400 font-bold">
+                                    Circunstâncias da Morte / Ocorrência
+                                  </div>
+                                  <p className="text-xs text-stone-300 leading-relaxed">
+                                    {v.circumstances}
+                                  </p>
+                                </div>
+                              )}
+
+                              {v.biography && (
+                                <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
+                                  {v.biography}
+                                </p>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+
+                    {/* Parâmetros Gerais do Inquérito */}
+                    <dl className="divide-y divide-stone-800 border-t border-b border-stone-800 text-xs font-mono">
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Região & Cenário</dt>
+                        <dd className="text-stone-300 text-right">
+                          {caseItem.countryRegion || 'Internacional'} · {caseItem.location}
+                        </dd>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Participantes</dt>
+                        <dd className="text-stone-300 text-right">{playersLabel}</dd>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Duração Estimada</dt>
+                        <dd className="text-stone-300 text-right tabular-nums">
+                          {caseItem.estimatedDuration}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                {caseVictims.length === 0 && (
+                  <div className="border-t border-stone-800 pt-7 space-y-5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-lg font-cinzel font-bold text-[#F2EFE9]">
+                        Parâmetros do Inquérito
+                      </h3>
+                      <span className="text-xs font-mono text-stone-400">
+                        {caseItem.crimeDate}
+                      </span>
+                    </div>
+
+                    <p className="text-xs font-mono text-stone-400 bg-[#0B0B0E] border border-stone-800/90 px-4 py-3">
+                      Investigação sem registo individual de vítima fatal — examine as evidências e documentos confidenciais para apurar os factos.
+                    </p>
+
+                    <dl className="divide-y divide-stone-800 border-t border-b border-stone-800 text-xs font-mono">
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Região</dt>
+                        <dd className="text-stone-300 text-right">
+                          {caseItem.countryRegion || 'Internacional'} · {caseItem.location}
+                        </dd>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Participantes</dt>
+                        <dd className="text-stone-300 text-right">{playersLabel}</dd>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <dt className="text-stone-500 uppercase">Duração Estimada</dt>
+                        <dd className="text-stone-300 text-right tabular-nums">
+                          {caseItem.estimatedDuration}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeTab === 'evidencias' && (
             <div className="space-y-6">

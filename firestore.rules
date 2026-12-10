@@ -44,6 +44,24 @@ service cloud.firestore {
         && v.photoUrl is string && v.photoUrl.size() <= 1000;
     }
 
+    function isValidVictimEntry(v) {
+      return v is map
+        && v.keys().hasAll(['name', 'occupation', 'biography', 'photoUrl'])
+        && v.keys().hasOnly([
+          'id', 'name', 'age', 'occupation', 'biography',
+          'circumstances', 'crimeDate', 'location', 'photoUrl'
+        ])
+        && (!('id' in v) || (v.id is string && v.id.size() <= 80))
+        && v.name is string && v.name.size() >= 1 && v.name.size() <= 140
+        && (!('age' in v) || v.age == null || (v.age is int && v.age >= 0 && v.age <= 130))
+        && v.occupation is string && v.occupation.size() <= 140
+        && v.biography is string && v.biography.size() <= 3000
+        && (!('circumstances' in v) || (v.circumstances is string && v.circumstances.size() <= 2000))
+        && (!('crimeDate' in v) || (v.crimeDate is string && v.crimeDate.size() <= 120))
+        && (!('location' in v) || (v.location is string && v.location.size() <= 200))
+        && v.photoUrl is string && v.photoUrl.size() <= 1000;
+    }
+
     function isValidPdfSummary(p) {
       return p is map
         && p.keys().hasAll(['pdfFileName', 'pdfFileSize'])
@@ -62,23 +80,38 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'caseNumber', 'title', 'subtitle', 'category', 'status', 'featured',
-          'coverImage', 'victim', 'countryRegion', 'location', 'crimeDate',
+          'coverImage', 'victim', 'victims', 'countryRegion', 'location', 'crimeDate',
           'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
-          'playerCount', 'priceKz', 'evidenceImages', 'investigationDocs',
-          'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
+          'playerCount', 'minPlayers', 'maxPlayers', 'priceKz', 'evidenceImages',
+          'investigationDocs', 'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
         ])
         && data.id == caseId
         && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
         && data.subtitle is string && data.subtitle.size() <= 240
         && data.category in [
-          'Homicídio', 'Desaparecimento', 'Fraude & Roubo',
-          'Conspiração', 'Crime Passional', 'Sequestro', 'Sobrenatural & Paranormal'
+          'Homicídio',
+          'Assassinato em Série (Serial Killer)',
+          'Assassinato em Massa / Massacre',
+          'Homicídios Múltiplos',
+          'Desaparecimento',
+          'Desaparecimento Suspeito',
+          'Sequestro',
+          'Crime Passional',
+          'Fraude & Roubo',
+          'Conspiração',
+          'Sobrenatural & Paranormal',
+          'Outros Crimes & Investigações Especiais'
         ]
         && data.status in ['RASCUNHO', 'EM_REVISAO', 'PUBLICADO', 'ARQUIVADO']
         && data.featured is bool
         && data.coverImage is string && data.coverImage.size() <= 1000
         && isValidVictim(data.victim)
+        && (!('victims' in data) || (
+          data.victims is list
+          && data.victims.size() <= 100
+          && (data.victims.size() == 0 || isValidVictimEntry(data.victims[0]))
+        ))
         && data.countryRegion is string && data.countryRegion.size() <= 80
         && data.location is string && data.location.size() <= 200
         && data.crimeDate is string && data.crimeDate.size() <= 120
@@ -87,6 +120,9 @@ service cloud.firestore {
         && data.difficulty in ['Fácil', 'Normal', 'Intermédio', 'Difícil', 'Pericial']
         && data.estimatedDuration is string && data.estimatedDuration.size() <= 80
         && data.playerCount is string && data.playerCount.size() <= 100
+        && (!('minPlayers' in data) || (data.minPlayers is int && data.minPlayers >= 1 && data.minPlayers <= 100))
+        && (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 100))
+        && (!('minPlayers' in data) || !('maxPlayers' in data) || data.minPlayers <= data.maxPlayers)
         && data.priceKz is number && data.priceKz >= 0 && data.priceKz <= 10000000
         && data.evidenceImages is list && data.evidenceImages.size() <= 40
         && (data.evidenceImages.size() == 0 || data.evidenceImages[0] is map)

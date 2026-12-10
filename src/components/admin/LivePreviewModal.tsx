@@ -1,9 +1,10 @@
 import React from 'react';
 import { ColdCaseItem } from '../../types/case';
-import { X, Eye, ShieldAlert, MessageSquare, MapPin } from 'lucide-react';
+import { X, Eye, ShieldAlert, MessageSquare, MapPin, Calendar, Users } from 'lucide-react';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
+import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../../utils/caseStyles';
 
 interface LivePreviewModalProps {
   caseItem: ColdCaseItem;
@@ -21,6 +22,8 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   if (!isOpen) return null;
 
   const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
+  const victims = getCaseVictims(caseItem);
+  const playersLabel = formatCasePlayers(caseItem);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/90 backdrop-blur-sm">
@@ -111,8 +114,11 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
                     <span className="text-[#F2EFE9] font-bold tabular-nums">{caseItem.estimatedDuration}</span>
                   </div>
                   <div>
-                    <span className="text-stone-500 block">PARTICIPANTES</span>
-                    <span className="text-[#F2EFE9] font-bold">{caseItem.playerCount}</span>
+                    <span className="text-stone-500 block">JOGADORES</span>
+                    <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      <span>{playersLabel}</span>
+                    </span>
                   </div>
                 </div>
 
@@ -137,17 +143,115 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
             </div>
           </div>
 
-          <div className="p-5 bg-[#111114] border border-stone-800 space-y-2">
-            <h3 className="text-sm font-mono font-bold text-red-400 uppercase">
-              Ficha da Vítima: {caseItem.victim.name} ({caseItem.victim.age} anos)
-            </h3>
-            <p className="text-xs text-stone-400 font-mono">
-              Profissão: {caseItem.victim.occupation}
-            </p>
-            <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-              {caseItem.victim.biography}
-            </p>
-          </div>
+          {victims.length === 0 ? (
+            <div className="p-5 bg-[#111114] border border-stone-800 text-xs font-mono text-stone-400">
+              Investigação sem registo individual de vítima fatal (ex.: desaparecimento ou ocorrência em curso).
+            </div>
+          ) : victims.length === 1 ? (
+            <div className="p-5 bg-[#111114] border border-stone-800 space-y-3">
+              <div className="flex flex-col sm:flex-row gap-4 items-start">
+                {victims[0].photoUrl && (
+                  <div className="w-20 h-24 shrink-0 border border-stone-700 bg-[#0A0A0C] overflow-hidden">
+                    <SafeImage
+                      src={victims[0].photoUrl}
+                      alt={victims[0].name}
+                      fallbackLabel="Vítima"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="space-y-1.5 flex-1">
+                  <h3 className="text-sm font-mono font-bold text-red-400 uppercase">
+                    Ficha da Vítima: {victims[0].name}
+                    {formatVictimAge(victims[0].age) ? ` (${formatVictimAge(victims[0].age)})` : ''}
+                  </h3>
+                  {victims[0].occupation && (
+                    <p className="text-xs text-stone-400 font-mono">
+                      Profissão: {victims[0].occupation}
+                    </p>
+                  )}
+                  {(victims[0].crimeDate || victims[0].location) && (
+                    <div className="flex flex-wrap gap-3 text-[11px] font-mono text-stone-400">
+                      {victims[0].crimeDate && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-red-400" />
+                          {victims[0].crimeDate}
+                        </span>
+                      )}
+                      {victims[0].location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-emerald-400" />
+                          {victims[0].location}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {victims[0].biography && (
+                    <p className="text-xs sm:text-sm text-stone-300 leading-relaxed pt-1">
+                      {victims[0].biography}
+                    </p>
+                  )}
+                  {victims[0].circumstances && (
+                    <p className="text-xs text-amber-200/90 leading-relaxed border-l-2 border-red-600 pl-3 mt-2">
+                      <strong>Circunstâncias:</strong> {victims[0].circumstances}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <h3 className="text-sm font-mono font-bold text-red-400 uppercase">
+                Vítimas Identificadas ({victims.length})
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {victims.map((v, idx) => {
+                  const ageText = formatVictimAge(v.age);
+                  return (
+                    <div key={v.id || idx} className="p-4 bg-[#111114] border border-stone-800 space-y-2.5">
+                      <div className="flex items-start gap-3">
+                        {v.photoUrl && (
+                          <div className="w-16 h-20 shrink-0 border border-stone-700 bg-[#0A0A0C] overflow-hidden">
+                            <SafeImage
+                              src={v.photoUrl}
+                              alt={v.name}
+                              fallbackLabel={`#${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-[10px] font-mono font-bold text-red-400 uppercase">
+                            Vítima #{String(idx + 1).padStart(2, '0')}
+                          </div>
+                          <div className="text-sm font-cinzel font-bold text-[#F2EFE9]">
+                            {v.name} {ageText ? <span className="text-xs font-mono text-stone-400">({ageText})</span> : null}
+                          </div>
+                          {v.occupation && (
+                            <div className="text-[11px] font-mono text-stone-400">{v.occupation}</div>
+                          )}
+                        </div>
+                      </div>
+                      {(v.crimeDate || v.location) && (
+                        <div className="flex flex-wrap gap-3 text-[11px] font-mono text-stone-400">
+                          {v.crimeDate && <span>{v.crimeDate}</span>}
+                          {v.location && <span>· {v.location}</span>}
+                        </div>
+                      )}
+                      {v.biography && (
+                        <p className="text-xs text-stone-300 leading-relaxed">{v.biography}</p>
+                      )}
+                      {v.circumstances && (
+                        <p className="text-xs text-amber-200/90 leading-relaxed border-l-2 border-red-600 pl-2.5">
+                          {v.circumstances}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="p-4 bg-[#111114] border border-stone-800 text-xs font-mono text-stone-400 flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />

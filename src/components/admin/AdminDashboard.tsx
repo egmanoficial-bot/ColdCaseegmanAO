@@ -17,6 +17,7 @@ import { AdminCommentsSection } from './AdminCommentsSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
+import { formatCasePlayers, getCaseVictims } from '../../utils/caseStyles';
 import {
   FolderPlus,
   Eye,
@@ -33,7 +34,8 @@ import {
   FolderOpen,
   MessageSquareText,
   ShieldAlert,
-  ChevronDown
+  ChevronDown,
+  Users
 } from 'lucide-react';
 
 const ADMIN_BANNER_BG_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
@@ -133,7 +135,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const q = searchQuery.toLowerCase();
         const matchesTitle = c.title.toLowerCase().includes(q);
         const matchesNumber = c.caseNumber.toLowerCase().includes(q);
-        const matchesVictim = c.victim.name.toLowerCase().includes(q);
+        const matchesVictim = getCaseVictims(c).some(
+          (v) =>
+            v.name.toLowerCase().includes(q) ||
+            (v.occupation || '').toLowerCase().includes(q) ||
+            (v.location || '').toLowerCase().includes(q)
+        );
         const matchesLocation = c.location.toLowerCase().includes(q);
         const matchesRegion = (c.countryRegion || '').toLowerCase().includes(q);
         if (!matchesTitle && !matchesNumber && !matchesVictim && !matchesLocation && !matchesRegion) {
@@ -552,25 +559,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {c.title}
                               </h2>
 
-                              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
-                                <span>
-                                  Vítima: <strong className="text-stone-200">{c.victim.name}</strong>
-                                </span>
-                                <span className="text-stone-600">·</span>
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="w-3 h-3 text-red-500" />
-                                  <strong className="text-stone-200 truncate max-w-[180px]">{c.location}</strong>
-                                </span>
-                                <span className="text-stone-600">·</span>
-                                <span className="tabular-nums">
-                                  Preço:{' '}
-                                  <strong className="text-red-400 font-bold">
-                                    {c.priceKz.toLocaleString('pt-AO')} Kz
-                                  </strong>
-                                </span>
-                                <span className="text-stone-600">·</span>
-                                <RatingBadge average={c.ratingAverage} count={c.ratingCount} compact />
-                              </div>
+                              {(() => {
+                                const caseVictims = getCaseVictims(c);
+                                const victimSummary =
+                                  caseVictims.length === 0
+                                    ? 'Sem vítima registada'
+                                    : caseVictims.length === 1
+                                    ? caseVictims[0].name
+                                    : `${caseVictims.length} vítimas (${caseVictims[0].name} +${caseVictims.length - 1})`;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
+                                    <span>
+                                      {caseVictims.length > 1 ? 'Vítimas:' : 'Vítima:'}{' '}
+                                      <strong className="text-stone-200">{victimSummary}</strong>
+                                    </span>
+                                    <span className="text-stone-600">·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <Users className="w-3 h-3 text-amber-400" />
+                                      <strong className="text-stone-200">{formatCasePlayers(c)}</strong>
+                                    </span>
+                                    <span className="text-stone-600">·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin className="w-3 h-3 text-red-500" />
+                                      <strong className="text-stone-200 truncate max-w-[180px]">{c.location}</strong>
+                                    </span>
+                                    <span className="text-stone-600">·</span>
+                                    <span className="tabular-nums">
+                                      Preço:{' '}
+                                      <strong className="text-red-400 font-bold">
+                                        {c.priceKz.toLocaleString('pt-AO')} Kz
+                                      </strong>
+                                    </span>
+                                    <span className="text-stone-600">·</span>
+                                    <RatingBadge average={c.ratingAverage} count={c.ratingCount} compact />
+                                  </div>
+                                );
+                              })()}
 
                               <div className="pt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono">
                                 {c.vault?.pdfFileName && (

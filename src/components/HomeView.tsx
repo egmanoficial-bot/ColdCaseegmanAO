@@ -9,13 +9,15 @@ import {
   FileCheck2,
   Award,
   MapPin,
-  Clock
+  Clock,
+  Users
 } from 'lucide-react';
 import { RatingBadge } from './StarRating';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
+import { formatCasePlayers } from '../utils/caseStyles';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
 
 const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
@@ -423,6 +425,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                               <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1 tabular-nums">
                                 <Clock className="w-3 h-3 text-stone-400" />
                                 {item.estimatedDuration}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-stone-500 uppercase text-[10px] block">
+                                Jogadores
+                              </span>
+                              <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1">
+                                <Users className="w-3 h-3 text-amber-400" />
+                                {formatCasePlayers(item)}
                               </span>
                             </div>
                             <div>
