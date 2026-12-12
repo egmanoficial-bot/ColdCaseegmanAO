@@ -45,6 +45,7 @@ import {
   normalizeCaseCategory,
   parsePlayerRange
 } from '../../utils/caseStyles';
+import { formatPriceParts } from '../../utils/currency';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 
 function createVictimClientId(): string {
@@ -190,7 +191,11 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [fullDescription] = useState(caseItemToEdit?.fullDescription || '');
 
   const [difficulty, setDifficulty] = useState<CaseDifficulty>(
-    caseItemToEdit?.difficulty === 'Normal' ? 'Intermédio' : (caseItemToEdit?.difficulty || 'Intermédio')
+    caseItemToEdit?.difficulty === 'Normal'
+      ? 'Intermédio'
+      : caseItemToEdit?.difficulty === 'Pericial'
+      ? 'Difícil'
+      : (caseItemToEdit?.difficulty || 'Intermédio')
   );
 
   const initialPlayers = parsePlayerRange(
@@ -1032,6 +1037,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                     <option value="Fácil">Fácil (Verde)</option>
                     <option value="Intermédio">Intermédio (Amarelo Alaranjado)</option>
                     <option value="Difícil">Difícil (Vermelho)</option>
+                    <option value="Extremo">Extremo (Roxo Intenso)</option>
                   </select>
                   <div className="pt-0.5">
                     <DifficultyPlate difficulty={difficulty} size="xs" showLevelBars />
@@ -1073,6 +1079,16 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                     placeholder="2500"
                     className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-emerald-400 font-bold tabular-nums focus:outline-none focus:border-red-600"
                   />
+                  <div className="text-[10px] font-mono text-stone-400 pt-0.5 tabular-nums">
+                    Conversão pública:{' '}
+                    <span className="text-[#F2EFE9] font-bold">
+                      {formatPriceParts(priceKz, 'BRL').fullText}
+                    </span>{' '}
+                    ·{' '}
+                    <span className="text-[#F2EFE9] font-bold">
+                      {formatPriceParts(priceKz, 'EUR').fullText}
+                    </span>
+                  </div>
                 </div>
               </div>
 

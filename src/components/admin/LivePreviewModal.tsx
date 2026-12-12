@@ -5,6 +5,7 @@ import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../../utils/caseStyles';
+import { formatPriceParts } from '../../utils/currency';
 
 interface LivePreviewModalProps {
   caseItem: ColdCaseItem;
@@ -132,6 +133,9 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
                   <span className="text-[9px] font-mono text-stone-500 uppercase block">VALOR PÚBLICO</span>
                   <div className="text-2xl font-bold font-mono text-[#F2EFE9] tabular-nums">
                     {caseItem.priceKz.toLocaleString('pt-AO')} <span className="text-xs text-emerald-400">Kz</span>
+                  </div>
+                  <div className="text-[10px] font-mono text-stone-400 tabular-nums">
+                    {formatPriceParts(caseItem.priceKz, 'BRL').fullText} · {formatPriceParts(caseItem.priceKz, 'EUR').fullText}
                   </div>
                 </div>
 

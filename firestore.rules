@@ -117,7 +117,7 @@ service cloud.firestore {
         && data.crimeDate is string && data.crimeDate.size() <= 120
         && data.shortSummary is string && data.shortSummary.size() <= 1500
         && data.fullDescription is string && data.fullDescription.size() <= 6000
-        && data.difficulty in ['Fácil', 'Normal', 'Intermédio', 'Difícil', 'Pericial']
+        && data.difficulty in ['Fácil', 'Normal', 'Intermédio', 'Difícil', 'Extremo', 'Pericial']
         && data.estimatedDuration is string && data.estimatedDuration.size() <= 80
         && data.playerCount is string && data.playerCount.size() <= 100
         && (!('minPlayers' in data) || (data.minPlayers is int && data.minPlayers >= 1 && data.minPlayers <= 100))

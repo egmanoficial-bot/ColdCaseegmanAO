@@ -17,6 +17,14 @@ export function getDifficultyTheme(difficulty: string): {
       label: style.label
     };
   }
+  if (style.level === 4) {
+    return {
+      bg: 'bg-[#7E22CE]',
+      text: 'text-white',
+      border: 'border-[#C084FC]',
+      label: style.label
+    };
+  }
   if (style.level === 3) {
     return {
       bg: 'bg-[#DC2626]',
@@ -125,7 +133,7 @@ export const DifficultyPlate: React.FC<DifficultyPlateProps> = ({
             }}
           />
           <span
-            className="w-1 h-2.5 rounded-[1px]"
+            className="w-1 h-2 rounded-[1px]"
             style={{
               backgroundColor:
                 style.level >= 2
@@ -136,10 +144,21 @@ export const DifficultyPlate: React.FC<DifficultyPlateProps> = ({
             }}
           />
           <span
-            className="w-1 h-3 rounded-[1px]"
+            className="w-1 h-2.5 rounded-[1px]"
             style={{
               backgroundColor:
                 style.level >= 3
+                  ? style.textColor
+                  : style.textColor === '#09090B'
+                  ? 'rgba(9,9,11,0.22)'
+                  : 'rgba(255,255,255,0.28)'
+            }}
+          />
+          <span
+            className="w-1 h-3 rounded-[1px]"
+            style={{
+              backgroundColor:
+                style.level >= 4
                   ? style.textColor
                   : style.textColor === '#09090B'
                   ? 'rgba(9,9,11,0.22)'

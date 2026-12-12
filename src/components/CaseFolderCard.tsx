@@ -12,6 +12,7 @@ import { CaseVisitorMark } from '../services/visitorProgress';
 import { RatingBadge } from './StarRating';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, getCaseVictims } from '../utils/caseStyles';
+import { CurrencyPrice } from './CurrencyControls';
 
 interface CaseFolderCardProps {
   caseItem: ColdCaseItem;
@@ -161,10 +162,11 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
           </div>
 
           <div className="text-right shrink-0">
-            <span className="text-lg font-cinzel font-bold text-white tabular-nums whitespace-nowrap">
-              {caseItem.priceKz.toLocaleString('pt-AO')}{' '}
-              <span className="text-xs font-mono font-bold text-emerald-400">Kz</span>
-            </span>
+            <CurrencyPrice
+              priceKz={caseItem.priceKz}
+              amountClassName="text-lg font-cinzel font-bold text-white"
+              symbolClassName="text-xs font-mono font-bold text-emerald-400"
+            />
           </div>
         </div>
 

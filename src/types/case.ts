@@ -1,6 +1,6 @@
 export type PublicationStatus = 'RASCUNHO' | 'EM_REVISAO' | 'PUBLICADO' | 'ARQUIVADO';
 
-export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 'Pericial';
+export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 'Extremo' | 'Pericial';
 
 export const CASE_CATEGORIES = [
   'Homicídio',

@@ -85,6 +85,7 @@ function normalizeCaseDifficulty(raw: unknown): CaseDifficulty {
   const val = typeof raw === 'string' ? raw.trim() : '';
   const lower = val.toLowerCase();
   if (lower === 'fácil' || lower === 'facil') return 'Fácil';
+  if (lower === 'extremo' || lower === 'extreme') return 'Extremo';
   if (lower === 'difícil' || lower === 'dificil') return 'Difícil';
   if (lower === 'pericial') return 'Pericial';
   if (lower === 'normal' || lower === 'intermédio' || lower === 'intermedio') return 'Intermédio';

@@ -30,6 +30,9 @@ import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
+import { useCurrency } from '../context/CurrencyContext';
+import { CURRENCY_MAP, formatPriceParts } from '../utils/currency';
+import { CurrencyPrice, CurrencySelector } from './CurrencyControls';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -52,6 +55,9 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const [selectedImage, setSelectedImage] = useState<PublicEvidenceImage | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const { marks, toggleMark } = useVisitorMarks();
+  const { currency } = useCurrency();
+  const activePrice = formatPriceParts(caseItem.priceKz, currency);
+  const activeCurrencyMeta = CURRENCY_MAP[currency];
   const currentMark = marks[caseItem.id] || null;
 
   const relatedCases = useMemo(() => {
@@ -74,8 +80,15 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   }, [allCases, caseItem]);
 
   const whatsappNumber = '244942957433';
+  const whatsappPaymentHint =
+    currency === 'AOA'
+      ? 'Pretendo efectuar o pagamento em Kwanzas e enviar o comprovativo para receber o PDF.'
+      : currency === 'BRL'
+      ? 'Pretendo efectuar o pagamento em Reais (BRL) e gostaria de receber os dados de pagamento para receber o PDF.'
+      : 'Pretendo efectuar o pagamento em Euros (EUR) e gostaria de receber os dados de pagamento para receber o PDF.';
+
   const whatsappText = encodeURIComponent(
-    `Olá! Gostaria de adquirir o Dossiê Criminal do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Valor: ${caseItem.priceKz.toLocaleString('pt-AO')} Kz). Pretendo efectuar o pagamento e enviar o comprovativo para receber o PDF.`
+    `Olá! Gostaria de adquirir o Dossiê Criminal do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor: ${activePrice.fullText}). ${whatsappPaymentHint}`
   );
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${whatsappText}`;
 
@@ -267,20 +280,24 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
             </dd>
           </div>
 
-          <div className="px-6 py-4 flex items-center justify-between sm:block space-y-1">
+          <div className="px-6 py-4 flex flex-col justify-between space-y-2">
             <dt className="text-[11px] font-mono uppercase tracking-wider text-stone-500">
               Preço & Avaliação
             </dt>
-            <dd className="flex items-baseline justify-between gap-3">
-              <span className="font-mono text-lg font-bold text-[#F2EFE9] tabular-nums">
-                {caseItem.priceKz.toLocaleString('pt-AO')}{' '}
-                <span className="text-xs text-emerald-400">Kz</span>
-              </span>
-              <RatingBadge
-                average={caseItem.ratingAverage}
-                count={caseItem.ratingCount}
-                compact
-              />
+            <dd className="space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <CurrencyPrice
+                  priceKz={caseItem.priceKz}
+                  amountClassName="font-mono text-lg font-bold text-[#F2EFE9]"
+                  symbolClassName="text-xs text-emerald-400"
+                />
+                <RatingBadge
+                  average={caseItem.ratingAverage}
+                  count={caseItem.ratingCount}
+                  compact
+                />
+              </div>
+              <CurrencySelector compact label="" />
             </dd>
           </div>
         </dl>
@@ -749,16 +766,30 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                     Passo 01 · Pagamento
                   </div>
                   <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
-                    Multicaixa Express ou Transferência
+                    {currency === 'AOA'
+                      ? 'Multicaixa Express ou Transferência'
+                      : `Pagamento em ${activeCurrencyMeta.shortLabel} (${activeCurrencyMeta.symbol})`}
                   </h3>
                   <p className="text-xs text-stone-300 leading-relaxed">
-                    Efectue o pagamento antecipado de{' '}
-                    <strong className="text-[#F2EFE9] tabular-nums">
-                      {caseItem.priceKz.toLocaleString('pt-AO')} Kz
-                    </strong>{' '}
-                    via Multicaixa Express para{' '}
-                    <strong className="text-emerald-400 select-all tabular-nums">942874297</strong>{' '}
-                    ou por Transferência Bancária.
+                    {currency === 'AOA' ? (
+                      <>
+                        Efectue o pagamento antecipado de{' '}
+                        <strong className="text-[#F2EFE9] tabular-nums">
+                          {activePrice.fullText}
+                        </strong>{' '}
+                        via Multicaixa Express para{' '}
+                        <strong className="text-emerald-400 select-all tabular-nums">942874297</strong>{' '}
+                        ou por Transferência Bancária.
+                      </>
+                    ) : (
+                      <>
+                        Solicite no WhatsApp os dados para efectuar o pagamento de{' '}
+                        <strong className="text-[#F2EFE9] tabular-nums">
+                          {activePrice.fullText}
+                        </strong>{' '}
+                        em {activeCurrencyMeta.label}.
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -804,25 +835,35 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
         {/* Bloco Destacado de Aquisição + Partilha + Diário Pessoal */}
         <div className="border-t border-stone-800 bg-[#0C0C10] px-6 sm:px-8 py-6 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="space-y-1">
+            <div className="space-y-2.5">
               <div className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
                 Aquisição do Dossiê PDF · {caseItem.caseNumber}
               </div>
               <div className="flex flex-wrap items-baseline gap-3">
-                <span className="text-3xl font-mono font-bold text-[#F2EFE9] tabular-nums">
-                  {caseItem.priceKz.toLocaleString('pt-AO')}{' '}
-                  <span className="text-base text-emerald-400">Kz</span>
-                </span>
-                {isAngola && (
+                <CurrencyPrice
+                  priceKz={caseItem.priceKz}
+                  amountClassName="text-3xl font-mono font-bold text-[#F2EFE9]"
+                  symbolClassName="text-base text-emerald-400"
+                />
+                {currency === 'AOA' && isAngola && (
                   <span className="text-xs font-mono text-emerald-400 font-bold">
                     · Tarifa Nacional Angola
                   </span>
                 )}
               </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <CurrencySelector compact label="Moeda" />
+              </div>
               <div className="text-[11px] font-mono text-stone-400 flex flex-wrap items-center gap-2">
-                <span>
-                  Express: <strong className="text-[#F2EFE9] select-all">942874297</strong>
-                </span>
+                {currency === 'AOA' ? (
+                  <span>
+                    Express: <strong className="text-[#F2EFE9] select-all">942874297</strong>
+                  </span>
+                ) : (
+                  <span>
+                    Pagamento em <strong className="text-[#F2EFE9]">{activeCurrencyMeta.label}</strong> combinado no WhatsApp
+                  </span>
+                )}
                 <span aria-hidden="true">·</span>
                 <RatingBadge
                   average={caseItem.ratingAverage}
@@ -839,7 +880,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               className="inline-flex items-center justify-center gap-2.5 px-7 py-4 bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shadow-[0_6px_24px_rgba(185,28,28,0.35)] shrink-0"
             >
               <MessageSquare className="w-4 h-4 fill-white" />
-              <span>Comprar / Pedir no WhatsApp</span>
+              <span>Comprar / Pedir no WhatsApp ({activePrice.fullText})</span>
             </a>
           </div>
 

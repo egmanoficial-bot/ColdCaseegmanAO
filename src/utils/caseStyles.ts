@@ -165,7 +165,7 @@ export function getCategoryStyle(category?: unknown): CategoryStyleConfig {
 }
 
 export interface DifficultyCardStyle {
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   label: string;
   backgroundColor: string;
   borderColor: string;
@@ -182,6 +182,16 @@ export function getDifficultyCardStyle(difficulty?: unknown): DifficultyCardStyl
       label: 'Fácil',
       backgroundColor: '#15803D',
       borderColor: '#22C55E',
+      textColor: '#FFFFFF'
+    };
+  }
+
+  if (lower.includes('extremo') || lower.includes('extreme')) {
+    return {
+      level: 4,
+      label: 'Extremo',
+      backgroundColor: '#7E22CE',
+      borderColor: '#C084FC',
       textColor: '#FFFFFF'
     };
   }

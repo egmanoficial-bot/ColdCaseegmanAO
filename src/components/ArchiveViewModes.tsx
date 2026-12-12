@@ -12,6 +12,7 @@ import {
   formatCasePlayers,
   normalizeCaseCategory
 } from '../utils/caseStyles';
+import { CurrencyPrice } from './CurrencyControls';
 import {
   ArrowRight,
   Bookmark,
@@ -181,10 +182,11 @@ const PriceDisplay: React.FC<PriceDisplayProps> = ({ priceKz, size = 'md' }) => 
       : 'text-base sm:text-lg';
 
   return (
-    <span className={`font-cinzel font-bold text-white tabular-nums whitespace-nowrap ${numClass}`}>
-      {priceKz.toLocaleString('pt-AO')}{' '}
-      <span className="text-xs font-mono font-bold text-emerald-400">Kz</span>
-    </span>
+    <CurrencyPrice
+      priceKz={priceKz}
+      amountClassName={`font-cinzel font-bold text-white ${numClass}`}
+      symbolClassName="text-xs font-mono font-bold text-emerald-400"
+    />
   );
 };
 
@@ -1172,7 +1174,8 @@ const DIFFICULTY_CHIPS = [
   { value: 'all', label: 'Qualquer Nível' },
   { value: 'Fácil', label: 'Fácil' },
   { value: 'Intermédio', label: 'Intermédio' },
-  { value: 'Difícil', label: 'Difícil' }
+  { value: 'Difícil', label: 'Difícil' },
+  { value: 'Extremo', label: 'Extremo' }
 ];
 
 export const ArchiveCompactListView: React.FC<ArchiveCompactListViewProps> = ({

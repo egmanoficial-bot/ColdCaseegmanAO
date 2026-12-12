@@ -13,6 +13,7 @@ import { caseStorage } from './services/caseStorage';
 import { authService } from './services/authService';
 import { ColdCaseItem, AdminUser } from './types/case';
 import { Lock, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { CurrencyProvider } from './context/CurrencyContext';
 
 declare global {
   interface Window {
@@ -218,6 +219,7 @@ export default function App() {
     : null;
 
   return (
+    <CurrencyProvider>
     <div className="min-h-screen bg-[#08080B] text-[#F2EFE9] flex flex-col font-sans selection:bg-red-700 selection:text-white">
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-[#111216] border border-red-700 text-[#F2EFE9] px-4 py-3 text-xs font-mono flex items-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.5)]">
@@ -371,5 +373,6 @@ export default function App() {
         />
       )}
     </div>
+    </CurrencyProvider>
   );
 }

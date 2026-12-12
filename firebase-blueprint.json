@@ -41,7 +41,7 @@
         "fullDescription": { "type": "string", "maxLength": 6000 },
         "difficulty": {
           "type": "string",
-          "enum": ["Fácil", "Normal", "Intermédio", "Difícil", "Pericial"]
+          "enum": ["Fácil", "Normal", "Intermédio", "Difícil", "Extremo", "Pericial"]
         },
         "estimatedDuration": { "type": "string", "maxLength": 80 },
         "playerCount": { "type": "string", "maxLength": 100 },

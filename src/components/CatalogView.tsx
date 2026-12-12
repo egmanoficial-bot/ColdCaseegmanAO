@@ -18,7 +18,8 @@ import {
   ShieldCheck,
   RotateCcw,
   Check,
-  Layers
+  Layers,
+  Gauge
 } from 'lucide-react';
 import { useVisitorMarks } from '../services/visitorProgress';
 import {
@@ -33,14 +34,20 @@ import {
   ArchiveCompactListView
 } from './ArchiveViewModes';
 import { getCategoryStyle, getCaseVictims, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
+import { CurrencySelector } from './CurrencyControls';
+import { useCurrency } from '../context/CurrencyContext';
+import { CURRENCY_MAP } from '../utils/currency';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 const VIEW_MODE_STORAGE_KEY = 'coldcase_archive_view_mode_v2';
 
-const DIFFICULTY_LEVEL_MAP: Record<string, 1 | 2 | 3> = {
+const DIFFICULTY_LEVEL_MAP: Record<string, 1 | 2 | 3 | 4> = {
   'Fácil': 1,
   'Intermédio': 2,
-  'Difícil': 3
+  'Normal': 2,
+  'Difícil': 3,
+  'Pericial': 3,
+  'Extremo': 4
 };
 
 function isValidArchiveViewMode(value: string | null): value is ArchiveViewMode {
@@ -104,7 +111,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`h-[46px] w-full flex items-center justify-between gap-2 rounded-lg border px-3 lg:px-2.5 xl:px-3.5 text-xs xl:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+        className={`h-[46px] w-full flex items-center justify-between gap-2 rounded-lg border px-3 lg:px-2.5 xl:px-3 text-xs xl:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
           open
             ? 'bg-[#13141B] border-red-600/80 text-white'
             : isActiveFilter
@@ -208,11 +215,13 @@ function extractCaseYears(c: ColdCaseItem): string[] {
 type ArchiveSortOption =
   | 'recent'
   | 'oldest'
+  | 'case-asc'
+  | 'case-desc'
   | 'price-asc'
   | 'price-desc'
-  | 'rating'
-  | 'case-asc'
-  | 'case-desc';
+  | 'difficulty-desc'
+  | 'difficulty-asc'
+  | 'rating';
 
 function compareCaseNumbers(aNumStr: string, bNumStr: string): number {
   const aMatch = (aNumStr || '').match(/\d+/);
@@ -256,6 +265,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const modeStripRef = useRef<HTMLDivElement>(null);
 
   const { marks, toggleMark, playedCount, wishlistCount } = useVisitorMarks();
+  const { currency } = useCurrency();
+  const activeCurrencyMeta = CURRENCY_MAP[currency];
 
   const handleViewModeChange = (nextMode: ArchiveViewMode) => {
     setViewMode(nextMode);
@@ -371,17 +382,34 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     ];
   }, [availableYears]);
 
+  const difficultyOptions = useMemo<DropdownOption[]>(() => {
+    const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    publishedCases.forEach((c) => {
+      const level = getDifficultyCardStyle(c.difficulty).level;
+      counts[level] = (counts[level] || 0) + 1;
+    });
+    return [
+      { value: 'all', label: 'Todas as Dificuldades', count: publishedCases.length },
+      { value: 'Fácil', label: 'Fácil', count: counts[1], colorDot: '#15803D' },
+      { value: 'Intermédio', label: 'Intermédio (Normal)', count: counts[2], colorDot: '#F59E0B' },
+      { value: 'Difícil', label: 'Difícil', count: counts[3], colorDot: '#DC2626' },
+      { value: 'Extremo', label: 'Extremo', count: counts[4], colorDot: '#7E22CE' }
+    ];
+  }, [publishedCases]);
+
   const sortOptions = useMemo<DropdownOption[]>(
     () => [
       { value: 'recent', label: 'Mais Recentes' },
       { value: 'oldest', label: 'Mais Antigos' },
       { value: 'case-asc', label: 'N.º do Caso (Crescente)' },
       { value: 'case-desc', label: 'N.º do Caso (Decrescente)' },
-      { value: 'price-asc', label: 'Menor Preço (Kz)' },
-      { value: 'price-desc', label: 'Maior Preço (Kz)' },
+      { value: 'difficulty-desc', label: 'Mais Difíceis Primeiro' },
+      { value: 'difficulty-asc', label: 'Mais Fáceis Primeiro' },
+      { value: 'price-asc', label: `Menor Preço (${activeCurrencyMeta.symbol})` },
+      { value: 'price-desc', label: `Maior Preço (${activeCurrencyMeta.symbol})` },
       { value: 'rating', label: 'Mais Bem Avaliados' }
     ],
-    []
+    [activeCurrencyMeta.symbol]
   );
 
   const filteredCases = useMemo(() => {
@@ -411,7 +439,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
             c.countryRegion,
             c.category,
             c.crimeDate,
-            c.difficulty
+            c.difficulty,
+            getDifficultyCardStyle(c.difficulty).level === 2 ? 'normal' : ''
           ];
           const matches = searchableFields.some((field) =>
             (field || '').toLowerCase().includes(q)
@@ -488,6 +517,18 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
         if (sortBy === 'case-desc') {
           const cmp = compareCaseNumbers(b.caseNumber, a.caseNumber);
           if (cmp !== 0) return cmp;
+        }
+        if (sortBy === 'difficulty-desc') {
+          const levelDiff =
+            getDifficultyCardStyle(b.difficulty).level -
+            getDifficultyCardStyle(a.difficulty).level;
+          if (levelDiff !== 0) return levelDiff;
+        }
+        if (sortBy === 'difficulty-asc') {
+          const levelDiff =
+            getDifficultyCardStyle(a.difficulty).level -
+            getDifficultyCardStyle(b.difficulty).level;
+          if (levelDiff !== 0) return levelDiff;
         }
         if (sortBy === 'price-asc') {
           return a.priceKz - b.priceKz;
@@ -676,8 +717,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
               </div>
             </div>
 
-            {/* Frase de Destaque à Direita */}
-            <div className="lg:text-right shrink-0">
+            {/* Frase de Destaque + Seletor Visível de Moeda à Direita */}
+            <div className="lg:text-right shrink-0 space-y-3.5">
               <p className="text-lg sm:text-xl font-cinzel font-bold text-[#F2EFE9] tracking-tight">
                 Investigue, Descubra,{' '}
                 <span className="relative inline-block text-red-500 italic font-black">
@@ -697,6 +738,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                   </svg>
                 </span>
               </p>
+
+              <div className="flex flex-col sm:flex-row sm:items-center lg:justify-end gap-2">
+                <CurrencySelector />
+              </div>
             </div>
           </div>
 
@@ -705,9 +750,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
             onSubmit={handleSearchSubmit}
             className="flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-1.5 xl:gap-2.5 w-full"
           >
-            {/* 1. Campo de Pesquisa (~36% em desktop) + 2. Botão Pesquisar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:gap-1.5 xl:gap-2.5 lg:contents">
-              <div className="relative flex-1 lg:flex-none lg:w-[34%] xl:w-[36%] min-w-0">
+            {/* 1. Campo de Pesquisa (~28% em desktop) + 2. Botão Pesquisar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:gap-1.5 xl:gap-2 lg:contents">
+              <div className="relative flex-1 lg:flex-none lg:w-[25%] xl:w-[28%] min-w-0">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -726,14 +771,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
 
               <button
                 type="submit"
-                className="h-[46px] px-5 lg:px-4 xl:px-5 rounded-lg bg-red-700 hover:bg-red-600 active:bg-red-800 text-white text-xs xl:text-[13px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_4px_14px_rgba(185,28,28,0.28)]"
+                className="h-[46px] px-5 lg:px-3.5 xl:px-5 rounded-lg bg-red-700 hover:bg-red-600 active:bg-red-800 text-white text-xs xl:text-[13px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_4px_14px_rgba(185,28,28,0.28)]"
               >
                 Pesquisar
               </button>
             </div>
 
-            {/* 3, 4, 5, 6. Quatro Botões de Filtro Independentes na mesma linha em computadores */}
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-1 lg:items-center gap-2.5 lg:gap-1.5 xl:gap-2.5 min-w-0">
+            {/* 3, 4, 5, 6, 7. Cinco Botões de Filtro Independentes na mesma linha em computadores */}
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-1 lg:items-center gap-2.5 lg:gap-1.5 xl:gap-2 min-w-0">
               <FilterDropdown
                 icon={<Filter className="w-3.5 h-3.5" />}
                 value={selectedCategory}
@@ -744,6 +789,18 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
                 }}
                 ariaLabel="Filtrar por categoria de crime"
                 isActiveFilter={selectedCategory !== 'all'}
+              />
+
+              <FilterDropdown
+                icon={<Gauge className="w-3.5 h-3.5" />}
+                value={selectedDifficulty}
+                options={difficultyOptions}
+                onChange={(val) => {
+                  setSelectedDifficulty(val);
+                  setCurrentPage(1);
+                }}
+                ariaLabel="Filtrar por nível de dificuldade"
+                isActiveFilter={selectedDifficulty !== 'all'}
               />
 
               <FilterDropdown

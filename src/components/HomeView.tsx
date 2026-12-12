@@ -18,6 +18,7 @@ import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers } from '../utils/caseStyles';
+import { CurrencyPrice, CurrencySelector } from './CurrencyControls';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
 
 const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
@@ -270,6 +271,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-4">
+                <CurrencySelector compact label="Moeda" />
                 {/* Controlos de navegação frente / trás e selector numérico */}
                 <div className="flex items-center gap-2">
                   <button
@@ -440,10 +442,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                               <span className="text-stone-500 uppercase text-[10px] block">
                                 Valor PDF
                               </span>
-                              <span className="text-lg font-bold text-[#F2EFE9] tabular-nums">
-                                {item.priceKz.toLocaleString('pt-AO')}{' '}
-                                <span className="text-xs text-emerald-400">Kz</span>
-                              </span>
+                              <CurrencyPrice
+                                priceKz={item.priceKz}
+                                amountClassName="text-lg font-bold text-[#F2EFE9]"
+                                symbolClassName="text-xs text-emerald-400"
+                              />
                             </div>
                           </div>
 

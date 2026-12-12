@@ -143,7 +143,7 @@ export const Footer: React.FC<FooterProps> = ({
             © {currentYear} COLD CASE · Obras de ficção policial criadas para entretenimento investigativo.
           </div>
           <div className="flex items-center gap-4">
-            <span>Preços em Kwanza (Kz) · Angola & Internacional</span>
+            <span>Preços em Kwanza (Kz), Real (R$) e Euro (€) · Angola & Internacional</span>
             <button
               onClick={() => {
                 if (adminUser) {
