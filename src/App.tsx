@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
 import { CatalogView } from './components/CatalogView';
@@ -14,9 +14,16 @@ import { authService } from './services/authService';
 import { ColdCaseItem, AdminUser } from './types/case';
 import { Lock, CheckCircle2, ShieldAlert } from 'lucide-react';
 
+declare global {
+  interface Window {
+    fbq?: (...args: unknown[]) => void;
+  }
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<'home' | 'catalog' | 'case-detail' | 'how-it-works' | 'admin'>('home');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const lastTrackedRouteRef = useRef<string | null>(null);
 
   const [adminUser, setAdminUser] = useState<AdminUser | null>(() => authService.getCurrentUser());
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
@@ -91,6 +98,22 @@ export default function App() {
       window.removeEventListener('hashchange', checkRoute);
     };
   }, [reloadCases]);
+
+  useEffect(() => {
+    const routeKey = `${currentView}:${selectedCaseId || ''}`;
+    if (lastTrackedRouteRef.current === null) {
+      // A primeira visualização já é registada pelo código base no <head> do index.html
+      lastTrackedRouteRef.current = routeKey;
+      return;
+    }
+    if (lastTrackedRouteRef.current === routeKey) {
+      return;
+    }
+    lastTrackedRouteRef.current = routeKey;
+    if (currentView !== 'admin' && typeof window.fbq === 'function') {
+      window.fbq('track', 'PageView');
+    }
+  }, [currentView, selectedCaseId]);
 
   const syncUrl = useCallback((url: string, fallbackHash: string) => {
     try {
