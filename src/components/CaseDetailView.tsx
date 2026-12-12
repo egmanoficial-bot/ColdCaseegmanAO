@@ -163,7 +163,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10">
+    <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-8 sm:py-10 space-y-10">
       {/* Breadcrumb de Navegação Editorial */}
       <nav
         aria-label="Navegação estrutural"
@@ -236,7 +236,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               {caseItem.title}
             </h1>
 
-            <p className="text-xs sm:text-sm font-mono text-stone-300 max-w-2xl">
+            <p className="text-xs sm:text-sm font-mono text-stone-300">
               {caseItem.subtitle}
             </p>
           </div>
@@ -384,7 +384,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   <h2 className="text-xl font-cinzel font-bold text-[#F2EFE9]">
                     Sobre o Caso
                   </h2>
-                  <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-3xl">
+                  <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
                     {caseItem.fullDescription}
                   </p>
                 </div>
@@ -469,7 +469,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                       )}
 
                       {v.biography && (
-                        <p className="text-sm text-stone-300 leading-relaxed max-w-3xl">
+                        <p className="text-sm text-stone-300 leading-relaxed">
                           {v.biography}
                         </p>
                       )}
@@ -712,7 +712,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                     <h3 className="text-base font-cinzel font-bold text-[#F2EFE9]">
                       {doc.title}
                     </h3>
-                    <p className="text-xs sm:text-sm text-stone-400 leading-relaxed max-w-3xl">
+                    <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
                       {doc.previewSnippet}
                     </p>
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-stone-500">

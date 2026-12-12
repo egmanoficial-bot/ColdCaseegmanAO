@@ -698,7 +698,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080B] via-[#08080B]/35 to-[#070709]/65" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-14 sm:pt-20 lg:pt-24 pb-9 sm:pb-12 space-y-9">
+        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-14 sm:pt-20 lg:pt-24 pb-9 sm:pb-12 space-y-9">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
             <div className="flex items-start gap-4 sm:gap-5 max-w-2xl">
               <div className="shrink-0 pt-1">
@@ -844,7 +844,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
         </div>
       </section>
 
-      <div ref={gridTopRef} className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+      <div ref={gridTopRef} className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-6 space-y-6">
         {/* Marcadores locais no navegador + Limpar Filtros */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
           <div className="flex flex-wrap items-center gap-2">

@@ -209,7 +209,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080B] via-transparent to-[#070709]/70" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-12 flex flex-col lg:flex-row lg:items-end justify-between gap-7">
+        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-10 sm:py-12 flex flex-col lg:flex-row lg:items-end justify-between gap-7">
           <div className="flex items-start gap-4 sm:gap-5 max-w-3xl">
             <div className="shrink-0 pt-1">
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-red-950/60 border border-red-700/50 flex items-center justify-center shadow-[0_8px_24px_rgba(185,28,28,0.22)]">
@@ -271,7 +271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-8">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-8 space-y-8">
         {/* 2. INDICADORES (METRICS CARDS) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between">

@@ -107,7 +107,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/70" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 sm:py-24 lg:py-28">
+        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-16 sm:py-24 lg:py-28">
           <div className="max-w-2xl space-y-6">
             <div className="text-xs font-mono font-bold uppercase tracking-[0.26em] text-red-500">
               COLD CASE · ARQUIVO CRIMINAL
@@ -149,7 +149,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 2. FAIXA EDITORIAL DE 3 PILARES */}
       <section className="border-b border-stone-800/90 bg-[#0D0D11]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-stone-800/80">
             <div className="py-6 md:pr-8 flex items-center gap-4">
               <div className="w-10 h-10 border border-stone-800 bg-[#121217] flex items-center justify-center shrink-0">
@@ -212,7 +212,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/70" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24">
+        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-16 lg:py-24">
           <div className="max-w-2xl space-y-5">
             <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500">
               COMO FUNCIONA?
@@ -259,7 +259,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* 4. PROCESSOS EM DESTAQUE (CARROSSEL ATÉ 3 CASOS) */}
       {activeFeaturedList.length > 0 && (
         <section className="border-b border-stone-800/90 bg-[#0D0D11]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-16 space-y-8">
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-14 lg:py-16 space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-800 pb-5">
               <div>
                 <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-red-500 mb-1">
@@ -494,7 +494,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 5. PASTAS FÍSICAS EM ARQUIVO (RECORTE DO CATÁLOGO) */}
       {showcaseCases.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-16 space-y-8">
+        <section className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-14 lg:py-16 space-y-8">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-800 pb-5">
             <div>
               <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-stone-400 mb-1">
@@ -530,7 +530,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* 6. BANNER FINAL DE CHAMADA À INVESTIGAÇÃO */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
+      <section className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-4">
         <div className="bg-[#111116] border border-stone-800 px-6 py-7 sm:px-10 sm:py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div className="flex items-start sm:items-center gap-4">
             <div className="w-11 h-11 border border-amber-700/60 bg-amber-950/30 flex items-center justify-center shrink-0">

@@ -82,7 +82,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080B] via-transparent to-[#070709]/65" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-12 sm:py-16 lg:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <div className="flex items-start gap-4 sm:gap-5 max-w-2xl">
             <div className="shrink-0 pt-1">
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-red-950/55 border border-red-700/45 flex items-center justify-center shadow-[0_8px_24px_rgba(185,28,28,0.22)]">
@@ -135,7 +135,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 space-y-14">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-12 space-y-14">
         {/* 2. MODOS DE INVESTIGAÇÃO */}
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

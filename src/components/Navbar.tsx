@@ -25,7 +25,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-[#070709]/95 backdrop-blur-md border-b border-stone-800/80">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5">
+      <div className="w-full flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-10 xl:px-14 py-3.5">
         {/* Zona 1: Logótipo COLD CASE */}
         <button
           onClick={() => handleNav('home')}
