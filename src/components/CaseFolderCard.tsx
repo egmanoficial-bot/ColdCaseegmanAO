@@ -12,7 +12,8 @@ import { CaseVisitorMark } from '../services/visitorProgress';
 import { RatingBadge } from './StarRating';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, getCaseVictims } from '../utils/caseStyles';
-import { CurrencyPrice } from './CurrencyControls';
+import { CurrencyPrice, FreeCaseBadge } from './CurrencyControls';
+import { isFreeCasePrice } from '../utils/currency';
 
 interface CaseFolderCardProps {
   caseItem: ColdCaseItem;
@@ -31,6 +32,9 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
 }) => {
   const locationLabel = caseItem.location || caseItem.countryRegion || 'Angola';
   const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
+  const isFree = isFreeCasePrice(caseItem.priceKz);
+  const resolvedStamp =
+    isFree && stampLabel === 'CONFIDENCIAL' ? 'ACESSO GRÁTIS' : stampLabel;
   const regionHeaderLabel = isAngola
     ? 'EDIÇÃO NACIONAL · ANGOLA'
     : (caseItem.countryRegion || 'INTERNACIONAL').toUpperCase();
@@ -38,7 +42,11 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
   return (
     <article
       onClick={() => onSelect(caseItem.id)}
-      className="group cursor-pointer flex flex-col justify-between rounded-xl bg-[#111216] border border-stone-800/90 hover:border-red-600/70 transition-all duration-200 hover:-translate-y-0.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] overflow-hidden"
+      className={`group cursor-pointer flex flex-col justify-between rounded-xl bg-[#111216] border transition-all duration-200 hover:-translate-y-0.5 overflow-hidden ${
+        isFree
+          ? 'border-emerald-700/70 hover:border-emerald-500 shadow-[0_14px_34px_rgba(16,185,129,0.09)]'
+          : 'border-stone-800/90 hover:border-red-600/70 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
+      }`}
     >
       {/* Topo em formato de Pasta Física Manila com separador, fotografia agrafada e carimbo */}
       <div>
@@ -104,12 +112,19 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
                 />
               </svg>
 
-              {/* Carimbo CONFIDENCIAL */}
+              {/* Etiqueta de Caso Grátis no canto superior direito da fotografia */}
+              {isFree && (
+                <div className="absolute top-2 right-2 z-10 pointer-events-none">
+                  <FreeCaseBadge size="xs" label="CASO GRÁTIS" className="shadow-lg" />
+                </div>
+              )}
+
+              {/* Carimbo CONFIDENCIAL / ACESSO GRÁTIS */}
               <div
                 aria-hidden="true"
                 className="rubber-stamp-red absolute -bottom-1.5 right-1.5 z-10 px-2.5 py-0.5 bg-[#E7D4B5]/90 font-mono font-black text-[9px] tracking-[0.2em] uppercase -rotate-6 pointer-events-none"
               >
-                {stampLabel}
+                {resolvedStamp}
               </div>
             </div>
           </div>
@@ -170,9 +185,15 @@ export const CaseFolderCard: React.FC<CaseFolderCardProps> = ({
           </div>
         </div>
 
-        {/* Botão "Ver Detalhes" com contorno vermelho */}
-        <div className="w-full py-2.5 px-4 rounded-lg border border-red-600/80 text-red-400 group-hover:bg-red-700 group-hover:border-red-600 group-hover:text-white text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors">
-          <span>Ver Detalhes</span>
+        {/* Botão de Ação */}
+        <div
+          className={`w-full py-2.5 px-4 rounded-lg border text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
+            isFree
+              ? 'border-emerald-600/80 text-emerald-300 group-hover:bg-emerald-700 group-hover:border-emerald-600 group-hover:text-white'
+              : 'border-red-600/80 text-red-400 group-hover:bg-red-700 group-hover:border-red-600 group-hover:text-white'
+          }`}
+        >
+          <span>{isFree ? 'Investigar Grátis' : 'Ver Detalhes'}</span>
           <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
         </div>
 

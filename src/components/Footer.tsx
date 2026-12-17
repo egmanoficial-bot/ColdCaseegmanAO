@@ -1,17 +1,12 @@
 import React from 'react';
-import { Lock, Bell } from 'lucide-react';
-import { AdminUser } from '../types/case';
+import { Bell } from 'lucide-react';
 
 interface FooterProps {
   onNavigate: (view: 'home' | 'catalog' | 'how-it-works' | 'admin') => void;
-  onOpenAdminLogin: () => void;
-  adminUser: AdminUser | null;
 }
 
 export const Footer: React.FC<FooterProps> = ({
-  onNavigate,
-  onOpenAdminLogin,
-  adminUser
+  onNavigate
 }) => {
   const currentYear = new Date().getFullYear();
   const whatsappNumber = '244942957433';
@@ -144,21 +139,6 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
           <div className="flex items-center gap-4">
             <span>Preços em Kwanza (Kz), Real (R$) e Euro (€) · Angola & Internacional</span>
-            <button
-              onClick={() => {
-                if (adminUser) {
-                  onNavigate('admin');
-                } else {
-                  onOpenAdminLogin();
-                }
-              }}
-              type="button"
-              aria-label="Acesso reservado"
-              title="Acesso reservado"
-              className="p-1 text-stone-700 hover:text-stone-300 transition-colors cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
       </div>

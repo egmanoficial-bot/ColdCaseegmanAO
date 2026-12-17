@@ -5,7 +5,8 @@ import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../../utils/caseStyles';
-import { formatPriceParts } from '../../utils/currency';
+import { formatPriceParts, isFreeCasePrice } from '../../utils/currency';
+import { FreeCaseBadge } from '../CurrencyControls';
 
 interface LivePreviewModalProps {
   caseItem: ColdCaseItem;
@@ -23,6 +24,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   if (!isOpen) return null;
 
   const isAngola = (caseItem.countryRegion || '').toLowerCase().includes('angola');
+  const isFree = isFreeCasePrice(caseItem.priceKz);
   const victims = getCaseVictims(caseItem);
   const playersLabel = formatCasePlayers(caseItem);
 
@@ -129,19 +131,35 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
               </div>
 
               <div className="pt-4 border-t border-stone-800 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="text-[9px] font-mono text-stone-500 uppercase block">VALOR PÚBLICO</span>
-                  <div className="text-2xl font-bold font-mono text-[#F2EFE9] tabular-nums">
-                    {caseItem.priceKz.toLocaleString('pt-AO')} <span className="text-xs text-emerald-400">Kz</span>
+                {isFree ? (
+                  <div className="space-y-1">
+                    <span className="text-[9px] font-mono text-stone-500 uppercase block">VALOR PÚBLICO</span>
+                    <div className="flex items-center gap-2.5">
+                      <FreeCaseBadge size="md" label="GRÁTIS" />
+                      <span className="text-xs font-mono text-emerald-300 font-bold">
+                        0 Kz · Edição Gratuita
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-[10px] font-mono text-stone-400 tabular-nums">
-                    {formatPriceParts(caseItem.priceKz, 'BRL').fullText} · {formatPriceParts(caseItem.priceKz, 'EUR').fullText}
+                ) : (
+                  <div>
+                    <span className="text-[9px] font-mono text-stone-500 uppercase block">VALOR PÚBLICO</span>
+                    <div className="text-2xl font-bold font-mono text-[#F2EFE9] tabular-nums">
+                      {caseItem.priceKz.toLocaleString('pt-AO')} <span className="text-xs text-emerald-400">Kz</span>
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-400 tabular-nums">
+                      {formatPriceParts(caseItem.priceKz, 'BRL').fullText} · {formatPriceParts(caseItem.priceKz, 'EUR').fullText}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-red-700 text-white font-mono text-xs font-bold uppercase tracking-wider">
+                <div
+                  className={`flex items-center gap-2 px-4 py-2.5 text-white font-mono text-xs font-bold uppercase tracking-wider ${
+                    isFree ? 'bg-emerald-700' : 'bg-red-700'
+                  }`}
+                >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Solicitar Dossiê no WhatsApp</span>
+                  <span>{isFree ? 'Pedir PDF Grátis no WhatsApp' : 'Solicitar Dossiê no WhatsApp'}</span>
                 </div>
               </div>
             </div>

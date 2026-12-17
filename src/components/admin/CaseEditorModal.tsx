@@ -35,7 +35,8 @@ import {
   ChevronDown,
   ChevronUp,
   Calendar,
-  MapPin
+  MapPin,
+  Sparkles
 } from 'lucide-react';
 import { caseStorage } from '../../services/caseStorage';
 import { SafeImage } from '../SafeImage';
@@ -45,7 +46,7 @@ import {
   normalizeCaseCategory,
   parsePlayerRange
 } from '../../utils/caseStyles';
-import { formatPriceParts } from '../../utils/currency';
+import { formatPriceParts, isFreeCasePrice } from '../../utils/currency';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 
 function createVictimClientId(): string {
@@ -207,7 +208,14 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [maxPlayersInput, setMaxPlayersInput] = useState<string>(String(initialPlayers.maxPlayers));
 
   const [duration, setDuration] = useState(caseItemToEdit?.estimatedDuration || '90 - 120 min');
-  const [priceKz, setPriceKz] = useState<number>(caseItemToEdit?.priceKz || 2500);
+  const initialPriceKz =
+    typeof caseItemToEdit?.priceKz === 'number' && Number.isFinite(caseItemToEdit.priceKz)
+      ? Math.max(0, Math.round(caseItemToEdit.priceKz))
+      : 2500;
+  const [isFreeCase, setIsFreeCase] = useState<boolean>(initialPriceKz === 0);
+  const [priceInput, setPriceInput] = useState<string>(
+    initialPriceKz === 0 ? '' : String(initialPriceKz)
+  );
 
   const [coverImage, setCoverImage] = useState(
     caseItemToEdit ? caseItemToEdit.coverImage : '/assets/aistudio/file_000000007b54820e8f2992a9f8603cc2_a5ff4707.png'
@@ -302,6 +310,15 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const formattedPlayersPreview = playersValidationError
     ? 'Intervalo inválido'
     : formatPlayersLabel(safeMinPlayers, safeMaxPlayers);
+
+  const resolvedPriceKz = (() => {
+    if (isFreeCase) return 0;
+    const trimmed = priceInput.trim();
+    if (!trimmed) return 0;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return Math.min(10000000, Math.round(parsed));
+  })();
 
   const temporaryLocalUrlsCount =
     (isTemporaryLocalUploadUrl(coverImage) ? 1 : 0) +
@@ -669,7 +686,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       playerCount: formatPlayersLabel(safeMinPlayers, safeMaxPlayers),
       minPlayers: safeMinPlayers,
       maxPlayers: safeMaxPlayers,
-      priceKz: Number(priceKz) || 2500,
+      priceKz: resolvedPriceKz,
       evidenceImages,
       includedItems: caseItemToEdit?.includedItems || [
         'Dossiê Policial Completo em PDF Diagramado',
@@ -1057,38 +1074,96 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
-                      Preço de Venda (Kz) <span className="text-red-500">*</span>
+                      Preço de Venda (Kz){' '}
+                      <span className="text-[10px] font-normal text-stone-500">(Opcional)</span>
                     </label>
-                    {isAngolaRegion && priceKz !== 2500 && (
-                      <button
-                        type="button"
-                        onClick={() => setPriceKz(2500)}
-                        className="text-[10px] font-mono text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Aplicar 2.500 Kz
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isFreeCase) {
+                          setIsFreeCase(false);
+                          if (!priceInput.trim() || Number(priceInput) <= 0) {
+                            setPriceInput('2500');
+                          }
+                        } else {
+                          setIsFreeCase(true);
+                        }
+                      }}
+                      aria-pressed={isFreeCase}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-bold uppercase border transition-colors cursor-pointer ${
+                        isFreeCase
+                          ? 'bg-emerald-700 border-emerald-500 text-white'
+                          : 'bg-[#111114] border-emerald-800/70 text-emerald-400 hover:bg-emerald-950/50'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{isFreeCase ? 'Grátis Activo (0 Kz)' : 'Definir Grátis'}</span>
+                    </button>
                   </div>
-                  <input
-                    type="number"
-                    value={priceKz}
-                    onChange={(e) => setPriceKz(Number(e.target.value))}
-                    placeholder="2500"
-                    className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-emerald-400 font-bold tabular-nums focus:outline-none focus:border-red-600"
-                  />
-                  <div className="text-[10px] font-mono text-stone-400 pt-0.5 tabular-nums">
-                    Conversão pública:{' '}
-                    <span className="text-[#F2EFE9] font-bold">
-                      {formatPriceParts(priceKz, 'BRL').fullText}
-                    </span>{' '}
-                    ·{' '}
-                    <span className="text-[#F2EFE9] font-bold">
-                      {formatPriceParts(priceKz, 'EUR').fullText}
-                    </span>
-                  </div>
+
+                  {isFreeCase ? (
+                    <div className="p-2.5 bg-emerald-950/35 border border-emerald-700/70 text-[11px] font-mono text-emerald-200 space-y-1">
+                      <div className="font-bold text-emerald-300 uppercase">
+                        Caso Gratuito · 0 Kz
+                      </div>
+                      <p className="text-[10px] text-emerald-200/80 leading-relaxed">
+                        Exibido com etiqueta <strong>GRÁTIS</strong> e destacado na secção de Casos Gratuitos na página inicial.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={0}
+                          value={priceInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPriceInput(val);
+                            if (val.trim() === '0') {
+                              setIsFreeCase(true);
+                            }
+                          }}
+                          placeholder="0 = Grátis (ou deixe vazio)"
+                          className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-emerald-400 font-bold tabular-nums focus:outline-none focus:border-red-600"
+                        />
+                        {isAngolaRegion && resolvedPriceKz !== 2500 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsFreeCase(false);
+                              setPriceInput('2500');
+                            }}
+                            className="shrink-0 px-2 py-2 border border-stone-800 hover:border-emerald-700 text-[10px] font-mono text-emerald-400 cursor-pointer"
+                            title="Aplicar tarifa nacional Angola (2.500 Kz)"
+                          >
+                            2.500 Kz
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-stone-400 pt-0.5 tabular-nums">
+                        {isFreeCasePrice(resolvedPriceKz) ? (
+                          <span className="text-emerald-400 font-bold">
+                            Valor 0 / vazio: será publicado como CASO GRÁTIS (0 Kz)
+                          </span>
+                        ) : (
+                          <>
+                            Conversão pública:{' '}
+                            <span className="text-[#F2EFE9] font-bold">
+                              {formatPriceParts(resolvedPriceKz, 'BRL').fullText}
+                            </span>{' '}
+                            ·{' '}
+                            <span className="text-[#F2EFE9] font-bold">
+                              {formatPriceParts(resolvedPriceKz, 'EUR').fullText}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -2242,7 +2317,11 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 <div className="flex items-center gap-2 text-emerald-400 tabular-nums">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    Preço: {priceKz.toLocaleString('pt-AO')} Kz · Dificuldade: {difficulty} · Jogadores: {formattedPlayersPreview}
+                    Preço:{' '}
+                    {isFreeCasePrice(resolvedPriceKz)
+                      ? 'GRÁTIS (0 Kz · Edição Aberta)'
+                      : `${resolvedPriceKz.toLocaleString('pt-AO')} Kz`}{' '}
+                    · Dificuldade: {difficulty} · Jogadores: {formattedPlayersPreview}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-emerald-400">

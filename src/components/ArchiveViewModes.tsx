@@ -12,7 +12,8 @@ import {
   formatCasePlayers,
   normalizeCaseCategory
 } from '../utils/caseStyles';
-import { CurrencyPrice } from './CurrencyControls';
+import { CurrencyPrice, FreeCaseBadge } from './CurrencyControls';
+import { isFreeCasePrice } from '../utils/currency';
 import {
   ArrowRight,
   Bookmark,
@@ -302,6 +303,9 @@ export const ArchiveCarouselView: React.FC<ArchiveModeCommonProps> = ({
                 <span className="px-2.5 py-1 rounded bg-[#0A0B0F]/85 border border-stone-700/80 text-[11px] font-mono font-bold text-[#F2EFE9] tracking-wider">
                   {current.caseNumber}
                 </span>
+                {isFreeCasePrice(current.priceKz) && (
+                  <FreeCaseBadge size="xs" label="CASO GRÁTIS" />
+                )}
                 {isAngola && (
                   <span className="text-[11px] font-mono font-bold uppercase text-emerald-400">
                     · Edição Angola
@@ -570,6 +574,9 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <CategoryBadge category={item.category} size="xs" />
                     <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
+                    {isFreeCasePrice(item.priceKz) && (
+                      <FreeCaseBadge size="xs" label="GRÁTIS" />
+                    )}
                     <span
                       className={`text-[10px] font-mono uppercase tracking-wider ${
                         isAngola ? 'text-emerald-400 font-bold' : 'text-stone-400'
@@ -858,6 +865,9 @@ export const ArchiveModernGridView: React.FC<ArchiveModeCommonProps> = ({
                   {item.caseNumber}
                 </span>
                 <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
+                {isFreeCasePrice(item.priceKz) && (
+                  <FreeCaseBadge size="xs" label="GRÁTIS" />
+                )}
               </div>
 
               {/* Topo Direito: Dock Interativo de Ações */}
@@ -1009,8 +1019,13 @@ export const ArchiveMagazineGridView: React.FC<ArchiveModeCommonProps> = ({
               {/* Titular Editorial Sobreposto na Base da Capa */}
               <div className="absolute bottom-0 inset-x-0 p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-stone-300">
-                  <span className="font-bold tracking-widest uppercase text-red-400">
-                    {item.caseNumber}
+                  <span className="inline-flex items-center gap-2">
+                    <span className="font-bold tracking-widest uppercase text-red-400">
+                      {item.caseNumber}
+                    </span>
+                    {isFreeCasePrice(item.priceKz) && (
+                      <FreeCaseBadge size="xs" label="GRÁTIS" />
+                    )}
                   </span>
                   <span className={isAngola ? 'text-emerald-400 font-bold' : 'text-stone-300'}>
                     {item.estimatedDuration}
@@ -1103,6 +1118,9 @@ export const ArchiveImmersiveGridView: React.FC<ArchiveModeCommonProps> = ({
                   {item.caseNumber}
                 </span>
                 <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
+                {isFreeCasePrice(item.priceKz) && (
+                  <FreeCaseBadge size="xs" label="GRÁTIS" />
+                )}
               </div>
 
               <QuickMarkActions
@@ -1339,6 +1357,9 @@ export const ArchiveCompactListView: React.FC<ArchiveCompactListViewProps> = ({
                       <span className={isAngola ? 'text-emerald-400 font-bold' : 'text-stone-400'}>
                         {item.countryRegion || 'Internacional'}
                       </span>
+                      {isFreeCasePrice(item.priceKz) && (
+                        <FreeCaseBadge size="xs" label="GRÁTIS" />
+                      )}
                     </div>
 
                     <h3 className="text-sm sm:text-base font-cinzel font-bold text-[#F2EFE9] group-hover:text-red-400 transition-colors truncate">

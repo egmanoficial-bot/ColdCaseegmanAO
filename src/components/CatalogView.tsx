@@ -36,7 +36,7 @@ import {
 import { getCategoryStyle, getCaseVictims, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
 import { CurrencySelector } from './CurrencyControls';
 import { useCurrency } from '../context/CurrencyContext';
-import { CURRENCY_MAP } from '../utils/currency';
+import { CURRENCY_MAP, isFreeCasePrice } from '../utils/currency';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 const VIEW_MODE_STORAGE_KEY = 'coldcase_archive_view_mode_v2';
@@ -197,6 +197,8 @@ const BASE_CATEGORIES: string[] = [...CASE_CATEGORIES];
 interface CatalogViewProps {
   cases: ColdCaseItem[];
   onSelectCase: (caseId: string) => void;
+  initialFreeOnly?: boolean;
+  onFreeOnlySynced?: () => void;
 }
 
 function extractCaseYears(c: ColdCaseItem): string[] {
@@ -240,7 +242,12 @@ function compareCaseNumbers(aNumStr: string, bNumStr: string): number {
   });
 }
 
-export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase }) => {
+export const CatalogView: React.FC<CatalogViewProps> = ({
+  cases,
+  onSelectCase,
+  initialFreeOnly = false,
+  onFreeOnlySynced
+}) => {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -248,7 +255,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
   const [selectedMarkFilter, setSelectedMarkFilter] = useState<'all' | 'unplayed' | 'wishlist' | 'played'>('all');
+  const [onlyFreeCases, setOnlyFreeCases] = useState<boolean>(initialFreeOnly);
   const [sortBy, setSortBy] = useState<ArchiveSortOption>('recent');
+
+  useEffect(() => {
+    if (initialFreeOnly) {
+      setOnlyFreeCases(true);
+      setCurrentPage(1);
+      onFreeOnlySynced?.();
+    }
+  }, [initialFreeOnly, onFreeOnlySynced]);
   const [viewMode, setViewMode] = useState<ArchiveViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -289,6 +305,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
   const publishedCases = useMemo(() => {
     return cases.filter((c) => c.status === 'PUBLICADO');
   }, [cases]);
+
+  const freeCasesCount = useMemo(
+    () => publishedCases.filter((c) => isFreeCasePrice(c.priceKz)).length,
+    [publishedCases]
+  );
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>(BASE_CATEGORIES);
@@ -504,6 +525,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
           if (selectedMarkFilter === 'unplayed' && mark === 'played') return false;
         }
 
+        if (onlyFreeCases && !isFreeCasePrice(c.priceKz)) {
+          return false;
+        }
+
         return true;
       })
       .sort((a, b) => {
@@ -552,6 +577,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     selectedRegion,
     selectedDateFilter,
     selectedMarkFilter,
+    onlyFreeCases,
     marks,
     sortBy
   ]);
@@ -606,6 +632,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     selectedRegion !== 'all' ||
     selectedDateFilter !== 'all' ||
     selectedMarkFilter !== 'all' ||
+    onlyFreeCases ||
     sortBy !== 'recent';
 
   const handleResetFilters = () => {
@@ -616,6 +643,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
     setSelectedRegion('all');
     setSelectedDateFilter('all');
     setSelectedMarkFilter('all');
+    setOnlyFreeCases(false);
     setSortBy('recent');
     setCurrentPage(1);
   };
@@ -909,6 +937,25 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ cases, onSelectCase })
               <CheckCheck className="w-3 h-3" />
               <span>Já Jogados ({playedCount})</span>
             </button>
+
+            {freeCasesCount > 0 && (
+              <button
+                onClick={() => {
+                  setOnlyFreeCases((prev) => !prev);
+                  setCurrentPage(1);
+                }}
+                type="button"
+                aria-pressed={onlyFreeCases}
+                className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                  onlyFreeCases
+                    ? 'border-emerald-500 text-white bg-emerald-700 font-bold shadow-[0_0_14px_rgba(16,185,129,0.28)]'
+                    : 'border-emerald-800/70 bg-emerald-950/25 text-emerald-300 hover:bg-emerald-950/50 hover:border-emerald-600'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" aria-hidden="true" />
+                <span>Grátis ({freeCasesCount})</span>
+              </button>
+            )}
 
             {hasActiveFilters && (
               <button

@@ -4,8 +4,37 @@ import { useCurrency } from '../context/CurrencyContext';
 import {
   CURRENCY_OPTIONS,
   SupportedCurrency,
-  formatPriceParts
+  formatPriceParts,
+  isFreeCasePrice
 } from '../utils/currency';
+
+interface FreeCaseBadgeProps {
+  size?: 'xs' | 'sm' | 'md';
+  label?: string;
+  className?: string;
+}
+
+export const FreeCaseBadge: React.FC<FreeCaseBadgeProps> = ({
+  size = 'sm',
+  label = 'GRÁTIS',
+  className = ''
+}) => {
+  const sizeClasses =
+    size === 'md'
+      ? 'px-3 py-1 text-xs gap-2'
+      : size === 'xs'
+      ? 'px-2 py-0.5 text-[10px] gap-1.5'
+      : 'px-2.5 py-0.5 text-[11px] gap-1.5';
+
+  return (
+    <span
+      className={`inline-flex items-center border border-emerald-500/80 bg-emerald-950/90 text-emerald-300 font-mono font-black tracking-[0.14em] uppercase whitespace-nowrap shadow-[0_0_16px_rgba(16,185,129,0.22)] ${sizeClasses} ${className}`}
+    >
+      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+};
 
 interface CurrencySelectorProps {
   compact?: boolean;
@@ -68,15 +97,28 @@ interface CurrencyPriceProps {
   amountClassName?: string;
   symbolClassName?: string;
   wrapperClassName?: string;
+  freeLabel?: string;
 }
 
 export const CurrencyPrice: React.FC<CurrencyPriceProps> = ({
   priceKz,
   amountClassName = 'text-lg font-cinzel font-bold text-white',
   symbolClassName = 'text-xs font-mono font-bold text-emerald-400',
-  wrapperClassName = ''
+  wrapperClassName = '',
+  freeLabel = 'GRÁTIS'
 }) => {
   const { currency } = useCurrency();
+
+  if (isFreeCasePrice(priceKz)) {
+    return (
+      <FreeCaseBadge
+        size="sm"
+        label={freeLabel}
+        className={wrapperClassName}
+      />
+    );
+  }
+
   const formatted = formatPriceParts(priceKz, currency);
 
   return (

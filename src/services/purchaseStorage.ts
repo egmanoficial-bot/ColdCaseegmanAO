@@ -214,11 +214,7 @@ class PurchaseStorageService {
     // Ensure the parent case document exists in Firestore before enforcing exists(/cases/{caseId})
     const caseSnap = await getDoc(doc(db, 'cases', input.caseId));
     if (!caseSnap.exists()) {
-      await caseStorage.seedInitialCases();
-      const recheckSnap = await getDoc(doc(db, 'cases', input.caseId));
-      if (!recheckSnap.exists()) {
-        throw new Error('O caso seleccionado não existe no Firestore.');
-      }
+      throw new Error('O caso seleccionado não existe no Firestore.');
     }
 
     let lastError: unknown = null;

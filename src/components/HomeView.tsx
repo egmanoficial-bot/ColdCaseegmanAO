@@ -18,26 +18,29 @@ import { CaseFolderCard } from './CaseFolderCard';
 import { SafeImage } from './SafeImage';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers } from '../utils/caseStyles';
-import { CurrencyPrice, CurrencySelector } from './CurrencyControls';
+import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
+import { HeroNoirAnimatedBackdrop } from './HeroNoirAnimatedBackdrop';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
-
-const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
 
 interface HomeViewProps {
   featuredCase: ColdCaseItem | null;
   featuredCases?: ColdCaseItem[];
+  freeCases?: ColdCaseItem[];
   latestCases: ColdCaseItem[];
   onSelectCase: (caseId: string) => void;
   onExploreCatalog: () => void;
+  onExploreFreeCases?: () => void;
   onHowItWorks: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   featuredCase,
   featuredCases = [],
+  freeCases = [],
   latestCases,
   onSelectCase,
   onExploreCatalog,
+  onExploreFreeCases,
   onHowItWorks
 }) => {
   const { marks, toggleMark } = useVisitorMarks();
@@ -79,11 +82,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   // Casos exibidos na grelha de pastas físicas da página inicial
+  const nonHighlightedPool = latestCases.filter(
+    (c) =>
+      !activeFeaturedList.some((f) => f.id === c.id) &&
+      !freeCases.some((fc) => fc.id === c.id)
+  );
   const nonFeaturedPool = latestCases.filter(
     (c) => !activeFeaturedList.some((f) => f.id === c.id)
   );
   const showcaseCases = (
-    nonFeaturedPool.length >= 3
+    nonHighlightedPool.length >= 3
+      ? nonHighlightedPool
+      : nonFeaturedPool.length >= 3
       ? nonFeaturedPool
       : currentFeatured
       ? latestCases.filter((c) => c.id !== currentFeatured.id)
@@ -92,23 +102,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="pb-20">
-      {/* 1. HERO NOIR CINEMATOGRÁFICO */}
+      {/* 1. HERO NOIR CINEMATOGRÁFICO ANIMADO */}
       <section className="relative overflow-hidden border-b border-stone-800/90 bg-[#0A0A0C]">
-        {/* Imagem de fundo noir ancorada à direita */}
-        <div className="absolute inset-0 pointer-events-none select-none">
-          <img
-            src={HERO_DETECTIVE_IMG}
-            alt=""
-            aria-hidden="true"
-            decoding="async"
-            className="w-full h-full object-cover object-right opacity-55 sm:opacity-75"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0C] via-[#0A0A0C]/90 lg:via-[#0A0A0C]/75 to-[#0A0A0C]/20" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-transparent to-[#0A0A0C]/70" />
-        </div>
+        <HeroNoirAnimatedBackdrop
+          suggestedCases={[...freeCases, ...activeFeaturedList, ...latestCases]}
+          onSelectCase={onSelectCase}
+        />
 
-        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-16 sm:py-24 lg:py-28">
-          <div className="max-w-2xl space-y-6">
+        <div className="relative z-10 pointer-events-none w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-16 sm:py-24 lg:py-28">
+          <div className="max-w-2xl space-y-6 pointer-events-auto">
             <div className="text-xs font-mono font-bold uppercase tracking-[0.26em] text-red-500">
               COLD CASE · ARQUIVO CRIMINAL
             </div>
@@ -488,6 +490,180 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 })}
               </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4.5 EDIÇÃO ABERTA · CASOS GRATUITOS (DESTAQUE PRÓPRIO SEM PAGAMENTO) */}
+      {freeCases.length > 0 && (
+        <section className="border-b border-emerald-900/45 bg-gradient-to-b from-[#09100E] via-[#0B0D11] to-[#08080B]">
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-14 lg:py-16 space-y-8">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-emerald-900/50 pb-5">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.22em] text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Edição Aberta ao Público · 0 Kz</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9]">
+                  {freeCases.length === 1 ? 'Caso Gratuito em Destaque' : 'Casos Gratuitos em Destaque'}
+                </h2>
+                <p className="text-xs sm:text-sm text-stone-400 max-w-2xl">
+                  Investigação completa sem pagamento — experimente a dinâmica dos 3 envelopes gratuitamente e solicite o PDF pelo WhatsApp.
+                </p>
+              </div>
+
+              <button
+                onClick={onExploreFreeCases || onExploreCatalog}
+                type="button"
+                className="text-xs font-mono text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <span>Ver no arquivo completo</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {freeCases.length === 1 ? (() => {
+              const freeItem = freeCases[0];
+              const isAngolaFree = (freeItem.countryRegion || '').toLowerCase().includes('angola');
+              return (
+                <article
+                  onClick={() => onSelectCase(freeItem.id)}
+                  className="group cursor-pointer grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch p-5 sm:p-7 bg-gradient-to-br from-[#0C1713] via-[#111318] to-[#0B0C10] border border-emerald-700/60 hover:border-emerald-500 transition-all duration-200 shadow-[0_20px_50px_rgba(16,185,129,0.1)]"
+                >
+                  {/* Fotografia do dossiê gratuito */}
+                  <div className="lg:col-span-5 relative aspect-[16/10] lg:aspect-auto lg:min-h-[280px] bg-[#0A0A0C] border border-emerald-900/70 overflow-hidden">
+                    <SafeImage
+                      src={freeItem.coverImage}
+                      alt={freeItem.title}
+                      fallbackLabel={freeItem.caseNumber}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 pointer-events-none" />
+                    <div className="absolute top-3 left-3 bg-[#090A0D]/90 border border-stone-700 text-[#F2EFE9] font-mono text-xs font-black tracking-wider px-3 py-1">
+                      {freeItem.caseNumber}
+                    </div>
+                    <div className="absolute top-3 right-3">
+                      <FreeCaseBadge size="sm" label="ACESSO GRATUITO" />
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-3 right-3 px-2.5 py-0.5 border-2 border-emerald-700 bg-[#D7E8DF]/95 text-emerald-950 font-mono font-black text-[10px] tracking-[0.2em] uppercase -rotate-6 shadow"
+                    >
+                      EDIÇÃO GRÁTIS
+                    </div>
+                  </div>
+
+                  {/* Detalhes do caso gratuito */}
+                  <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-stone-400">
+                        <CategoryBadge category={freeItem.category} size="xs" />
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-stone-200">
+                          <MapPin
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isAngolaFree ? 'text-emerald-400' : 'text-stone-300'
+                            }`}
+                          />
+                          <span>
+                            {freeItem.countryRegion || 'Internacional'} — {freeItem.location}
+                          </span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <RatingBadge
+                          average={freeItem.ratingAverage}
+                          count={freeItem.ratingCount}
+                          compact
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h3 className="text-2xl sm:text-3xl font-cinzel font-black text-[#F2EFE9] group-hover:text-emerald-300 transition-colors leading-tight">
+                          {freeItem.title}
+                        </h3>
+                        {freeItem.subtitle && (
+                          <p className="text-xs font-mono text-emerald-300/80">
+                            {freeItem.subtitle}
+                          </p>
+                        )}
+                      </div>
+
+                      <p className="text-sm sm:text-base text-stone-300 leading-relaxed">
+                        {freeItem.shortSummary}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-emerald-900/45">
+                      <div className="flex flex-wrap items-center gap-6 font-mono text-xs">
+                        <div>
+                          <span className="text-stone-500 uppercase text-[10px] block mb-1">
+                            Dificuldade
+                          </span>
+                          <DifficultyPlate difficulty={freeItem.difficulty} size="xs" showLevelBars />
+                        </div>
+                        <div>
+                          <span className="text-stone-500 uppercase text-[10px] block">
+                            Duração Média
+                          </span>
+                          <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1 tabular-nums">
+                            <Clock className="w-3 h-3 text-stone-400" />
+                            {freeItem.estimatedDuration}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-stone-500 uppercase text-[10px] block">
+                            Jogadores
+                          </span>
+                          <span className="text-[#F2EFE9] font-bold inline-flex items-center gap-1">
+                            <Users className="w-3 h-3 text-amber-400" />
+                            {formatCasePlayers(freeItem)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-stone-500 uppercase text-[10px] block mb-1">
+                            Valor PDF
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <FreeCaseBadge size="sm" label="GRÁTIS" />
+                            <span className="text-xs font-mono text-emerald-400 font-bold tabular-nums">
+                              0 Kz
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectCase(freeItem.id);
+                        }}
+                        type="button"
+                        className="inline-flex items-center gap-2.5 px-6 py-3 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_6px_22px_rgba(5,150,105,0.3)]"
+                      >
+                        <span>Investigar Grátis</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })() : (
+              <div
+                className={`grid grid-cols-1 gap-7 ${
+                  freeCases.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
+                }`}
+              >
+                {freeCases.slice(0, 3).map((fc) => (
+                  <CaseFolderCard
+                    key={fc.id}
+                    caseItem={fc}
+                    onSelect={onSelectCase}
+                    mark={marks[fc.id] || null}
+                    onToggleMark={toggleMark}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}

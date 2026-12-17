@@ -31,8 +31,8 @@ import { CaseFolderCard } from './CaseFolderCard';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
 import { useCurrency } from '../context/CurrencyContext';
-import { CURRENCY_MAP, formatPriceParts } from '../utils/currency';
-import { CurrencyPrice, CurrencySelector } from './CurrencyControls';
+import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice } from '../utils/currency';
+import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -56,6 +56,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const { marks, toggleMark } = useVisitorMarks();
   const { currency } = useCurrency();
+  const isFree = isFreeCasePrice(caseItem.priceKz);
   const activePrice = formatPriceParts(caseItem.priceKz, currency);
   const activeCurrencyMeta = CURRENCY_MAP[currency];
   const currentMark = marks[caseItem.id] || null;
@@ -88,7 +89,9 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
       : 'Pretendo efectuar o pagamento em Euros (EUR) e gostaria de receber os dados de pagamento para receber o PDF.';
 
   const whatsappText = encodeURIComponent(
-    `Olá! Gostaria de adquirir o Dossiê Criminal do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor: ${activePrice.fullText}). ${whatsappPaymentHint}`
+    isFree
+      ? `Olá! Gostaria de receber o Dossiê Criminal gratuito do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Edição Gratuita · 0 Kz).`
+      : `Olá! Gostaria de adquirir o Dossiê Criminal do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor: ${activePrice.fullText}). ${whatsappPaymentHint}`
   );
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${whatsappText}`;
 
@@ -222,6 +225,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                 {caseItem.caseNumber}
               </span>
               <CategoryBadge category={caseItem.category} size="sm" />
+              {isFree && <FreeCaseBadge size="sm" label="EDIÇÃO GRATUITA · 0 KZ" />}
               {isAngola && (
                 <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">
                   · Edição Angola
@@ -282,7 +286,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
 
           <div className="px-6 py-4 flex flex-col justify-between space-y-2">
             <dt className="text-[11px] font-mono uppercase tracking-wider text-stone-500">
-              Preço & Avaliação
+              {isFree ? 'Acesso & Avaliação' : 'Preço & Avaliação'}
             </dt>
             <dd className="space-y-2">
               <div className="flex items-baseline justify-between gap-3">
@@ -297,7 +301,13 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   compact
                 />
               </div>
-              <CurrencySelector compact label="" />
+              {isFree ? (
+                <div className="text-[11px] font-mono text-emerald-400/90">
+                  0 Kz · Sem pagamento necessário
+                </div>
+              ) : (
+                <CurrencySelector compact label="" />
+              )}
             </dd>
           </div>
         </dl>
@@ -726,7 +736,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                         rel="noopener noreferrer"
                         className="text-red-400 hover:text-red-300 underline underline-offset-4"
                       >
-                        Pedir processo completo
+                        {isFree ? 'Pedir processo gratuito' : 'Pedir processo completo'}
                       </a>
                     </div>
                   </div>
@@ -753,7 +763,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
             <div className="space-y-6">
               <div className="space-y-1">
                 <h2 className="text-xl font-cinzel font-bold text-[#F2EFE9]">
-                  Como Adquirir, Pagar e Jogar
+                  {isFree ? 'Como Receber Grátis e Jogar' : 'Como Adquirir, Pagar e Jogar'}
                 </h2>
                 <p className="text-xs sm:text-sm text-stone-400">
                   Processo simples sem criação de conta nem subscrições.
@@ -761,48 +771,72 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 border-t border-stone-800 pt-6">
-                <div className="border border-stone-800 bg-[#0B0B0E] p-5 space-y-2">
-                  <div className="text-xs font-mono font-bold text-red-500 uppercase">
-                    Passo 01 · Pagamento
+                {isFree ? (
+                  <div className="border border-emerald-800/70 bg-emerald-950/20 p-5 space-y-2">
+                    <div className="text-xs font-mono font-bold text-emerald-400 uppercase">
+                      Passo 01 · Acesso Gratuito
+                    </div>
+                    <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
+                      Sem Pagamento (0 Kz)
+                    </h3>
+                    <p className="text-xs text-stone-300 leading-relaxed">
+                      Este inquérito faz parte da{' '}
+                      <strong className="text-emerald-300">Edição Gratuita</strong> da COLD CASE. Não é necessário efectuar qualquer pagamento ou transferência.
+                    </p>
                   </div>
-                  <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
-                    {currency === 'AOA'
-                      ? 'Multicaixa Express ou Transferência'
-                      : `Pagamento em ${activeCurrencyMeta.shortLabel} (${activeCurrencyMeta.symbol})`}
-                  </h3>
-                  <p className="text-xs text-stone-300 leading-relaxed">
-                    {currency === 'AOA' ? (
-                      <>
-                        Efectue o pagamento antecipado de{' '}
-                        <strong className="text-[#F2EFE9] tabular-nums">
-                          {activePrice.fullText}
-                        </strong>{' '}
-                        via Multicaixa Express para{' '}
-                        <strong className="text-emerald-400 select-all tabular-nums">942874297</strong>{' '}
-                        ou por Transferência Bancária.
-                      </>
-                    ) : (
-                      <>
-                        Solicite no WhatsApp os dados para efectuar o pagamento de{' '}
-                        <strong className="text-[#F2EFE9] tabular-nums">
-                          {activePrice.fullText}
-                        </strong>{' '}
-                        em {activeCurrencyMeta.label}.
-                      </>
-                    )}
-                  </p>
-                </div>
+                ) : (
+                  <div className="border border-stone-800 bg-[#0B0B0E] p-5 space-y-2">
+                    <div className="text-xs font-mono font-bold text-red-500 uppercase">
+                      Passo 01 · Pagamento
+                    </div>
+                    <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
+                      {currency === 'AOA'
+                        ? 'Multicaixa Express ou Transferência'
+                        : `Pagamento em ${activeCurrencyMeta.shortLabel} (${activeCurrencyMeta.symbol})`}
+                    </h3>
+                    <p className="text-xs text-stone-300 leading-relaxed">
+                      {currency === 'AOA' ? (
+                        <>
+                          Efectue o pagamento antecipado de{' '}
+                          <strong className="text-[#F2EFE9] tabular-nums">
+                            {activePrice.fullText}
+                          </strong>{' '}
+                          via Multicaixa Express para{' '}
+                          <strong className="text-emerald-400 select-all tabular-nums">942874297</strong>{' '}
+                          ou por Transferência Bancária.
+                        </>
+                      ) : (
+                        <>
+                          Solicite no WhatsApp os dados para efectuar o pagamento de{' '}
+                          <strong className="text-[#F2EFE9] tabular-nums">
+                            {activePrice.fullText}
+                          </strong>{' '}
+                          em {activeCurrencyMeta.label}.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
 
                 <div className="border border-stone-800 bg-[#0B0B0E] p-5 space-y-2">
                   <div className="text-xs font-mono font-bold text-red-500 uppercase">
                     Passo 02 · Entrega em até 24h
                   </div>
                   <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
-                    Comprovativo via WhatsApp
+                    {isFree ? 'Pedido via WhatsApp' : 'Comprovativo via WhatsApp'}
                   </h3>
                   <p className="text-xs text-stone-300 leading-relaxed">
-                    Envie o comprovativo para o WhatsApp oficial{' '}
-                    <strong className="text-[#F2EFE9] tabular-nums">+244 942 957 433</strong>. Após validação manual, o PDF completo é enviado directamente para si em até 24 horas.
+                    {isFree ? (
+                      <>
+                        Solicite o ficheiro no WhatsApp oficial{' '}
+                        <strong className="text-[#F2EFE9] tabular-nums">+244 942 957 433</strong>. O PDF completo será enviado manualmente para si em até 24 horas, sem custos.
+                      </>
+                    ) : (
+                      <>
+                        Envie o comprovativo para o WhatsApp oficial{' '}
+                        <strong className="text-[#F2EFE9] tabular-nums">+244 942 957 433</strong>. Após validação manual, o PDF completo é enviado directamente para si em até 24 horas.
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -821,15 +855,25 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
             </div>
           )}
 
-          {/* Aviso de Pagamento e Entrega do PDF */}
-          <div className="border border-stone-700/80 bg-[#0C0C10] px-5 py-4 flex items-start gap-3 text-xs font-mono text-stone-300">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              Este é um dossiê completo em PDF com pagamento prévio via{' '}
-              <strong className="text-[#F2EFE9]">Multicaixa Express (942874297)</strong> ou{' '}
-              <strong className="text-[#F2EFE9]">Transferência Bancária</strong>. Após envio e confirmação do comprovativo pelo WhatsApp, o ficheiro é entregue manualmente em até 24 horas.
-            </p>
-          </div>
+          {/* Aviso de Pagamento / Acesso Gratuito e Entrega do PDF */}
+          {isFree ? (
+            <div className="border border-emerald-800/75 bg-emerald-950/20 px-5 py-4 flex items-start gap-3 text-xs font-mono text-emerald-100">
+              <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Este dossiê completo em PDF faz parte da{' '}
+                <strong className="text-emerald-300">Edição Gratuita (0 Kz)</strong>. Não requer pagamento: solicite pelo WhatsApp e receba o ficheiro manualmente em até 24 horas.
+              </p>
+            </div>
+          ) : (
+            <div className="border border-stone-700/80 bg-[#0C0C10] px-5 py-4 flex items-start gap-3 text-xs font-mono text-stone-300">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Este é um dossiê completo em PDF com pagamento prévio via{' '}
+                <strong className="text-[#F2EFE9]">Multicaixa Express (942874297)</strong> ou{' '}
+                <strong className="text-[#F2EFE9]">Transferência Bancária</strong>. Após envio e confirmação do comprovativo pelo WhatsApp, o ficheiro é entregue manualmente em até 24 horas.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Bloco Destacado de Aquisição + Partilha + Diário Pessoal */}
@@ -837,25 +881,40 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="space-y-2.5">
               <div className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
-                Aquisição do Dossiê PDF · {caseItem.caseNumber}
+                {isFree
+                  ? `Acesso Gratuito ao Dossiê PDF · ${caseItem.caseNumber}`
+                  : `Aquisição do Dossiê PDF · ${caseItem.caseNumber}`}
               </div>
-              <div className="flex flex-wrap items-baseline gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <CurrencyPrice
                   priceKz={caseItem.priceKz}
                   amountClassName="text-3xl font-mono font-bold text-[#F2EFE9]"
                   symbolClassName="text-base text-emerald-400"
                 />
-                {currency === 'AOA' && isAngola && (
-                  <span className="text-xs font-mono text-emerald-400 font-bold">
-                    · Tarifa Nacional Angola
+                {isFree ? (
+                  <span className="text-xs font-mono text-emerald-300 font-bold">
+                    · 0 Kz (Edição Aberta ao Público)
                   </span>
+                ) : (
+                  currency === 'AOA' &&
+                  isAngola && (
+                    <span className="text-xs font-mono text-emerald-400 font-bold">
+                      · Tarifa Nacional Angola
+                    </span>
+                  )
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <CurrencySelector compact label="Moeda" />
-              </div>
+              {!isFree && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <CurrencySelector compact label="Moeda" />
+                </div>
+              )}
               <div className="text-[11px] font-mono text-stone-400 flex flex-wrap items-center gap-2">
-                {currency === 'AOA' ? (
+                {isFree ? (
+                  <span className="text-emerald-300/90">
+                    Envio gratuito do PDF completo via WhatsApp em até 24h
+                  </span>
+                ) : currency === 'AOA' ? (
                   <span>
                     Express: <strong className="text-[#F2EFE9] select-all">942874297</strong>
                   </span>
@@ -877,10 +936,18 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2.5 px-7 py-4 bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shadow-[0_6px_24px_rgba(185,28,28,0.35)] shrink-0"
+              className={`inline-flex items-center justify-center gap-2.5 px-7 py-4 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shrink-0 ${
+                isFree
+                  ? 'bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 shadow-[0_6px_24px_rgba(5,150,105,0.35)]'
+                  : 'bg-red-700 hover:bg-red-600 active:bg-red-800 shadow-[0_6px_24px_rgba(185,28,28,0.35)]'
+              }`}
             >
               <MessageSquare className="w-4 h-4 fill-white" />
-              <span>Comprar / Pedir no WhatsApp ({activePrice.fullText})</span>
+              <span>
+                {isFree
+                  ? 'Pedir PDF Grátis no WhatsApp'
+                  : `Comprar / Pedir no WhatsApp (${activePrice.fullText})`}
+              </span>
             </a>
           </div>
 

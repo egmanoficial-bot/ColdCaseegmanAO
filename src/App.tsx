@@ -6,14 +6,14 @@ import { CaseDetailView } from './components/CaseDetailView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { Footer } from './components/Footer';
 import { AdminDashboard } from './components/admin/AdminDashboard';
-import { AdminLoginModal } from './components/AdminLoginModal';
 import { CaseEditorModal } from './components/admin/CaseEditorModal';
 import { LivePreviewModal } from './components/admin/LivePreviewModal';
 import { caseStorage } from './services/caseStorage';
 import { authService } from './services/authService';
-import { ColdCaseItem, AdminUser } from './types/case';
-import { Lock, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { ColdCaseItem, AdminUser, VisitorGoogleUser } from './types/case';
+import { Lock, CheckCircle2, ShieldAlert, Loader2, ShieldCheck } from 'lucide-react';
 import { CurrencyProvider } from './context/CurrencyContext';
+import { isFreeCasePrice } from './utils/currency';
 
 declare global {
   interface Window {
@@ -27,11 +27,15 @@ export default function App() {
   const lastTrackedRouteRef = useRef<string | null>(null);
 
   const [adminUser, setAdminUser] = useState<AdminUser | null>(() => authService.getCurrentUser());
-  const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
+  const [visitorUser, setVisitorUser] = useState<VisitorGoogleUser | null>(() =>
+    authService.getVisitorUser()
+  );
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isEditorModalOpen, setIsEditorModalOpen] = useState(false);
   const [caseToEdit, setCaseToEdit] = useState<ColdCaseItem | null>(null);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [caseToPreview, setCaseToPreview] = useState<ColdCaseItem | null>(null);
+  const [openCatalogFreeOnly, setOpenCatalogFreeOnly] = useState(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -62,6 +66,10 @@ export default function App() {
 
     const unsubAuth = authService.subscribe((user) => {
       setAdminUser(user);
+    });
+
+    const unsubVisitor = authService.subscribeVisitor((vUser) => {
+      setVisitorUser(vUser);
     });
 
     const checkRoute = () => {
@@ -95,6 +103,7 @@ export default function App() {
     return () => {
       unsubCases();
       unsubAuth();
+      unsubVisitor();
       window.removeEventListener('popstate', checkRoute);
       window.removeEventListener('hashchange', checkRoute);
     };
@@ -152,20 +161,59 @@ export default function App() {
 
   const handleLoginSuccess = (user: AdminUser) => {
     setAdminUser(user);
-    setIsAdminLoginOpen(false);
     setCurrentView('admin');
     syncUrl('/admin', '#/admin');
     showToast(`Bem-vindo, ${user.name}. Painel administrativo desbloqueado.`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleNavbarGoogleLogin = async () => {
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    try {
+      const res = await authService.loginVisitorWithGoogle();
+      if (!res.success) {
+        showToast(res.error || 'Não foi possível iniciar sessão com o Google.');
+        return;
+      }
+      if (res.adminUser) {
+        handleLoginSuccess(res.adminUser);
+        return;
+      }
+      if (res.visitor) {
+        showToast(`Sessão iniciada como ${res.visitor.name}.`);
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleAdminRouteLogin = async () => {
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    try {
+      const res = await authService.loginWithGoogle();
+      if (res.success && res.user) {
+        handleLoginSuccess(res.user);
+      } else {
+        showToast(res.error || 'Acesso negado. Conta Google não autorizada para administração.');
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
   const handleLogout = async () => {
+    const wasAdmin = Boolean(adminUser);
     await authService.logout();
     setAdminUser(null);
-    setCurrentView('home');
-    syncUrl('/', '');
-    showToast('Sessão administrativa encerrada.');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setVisitorUser(null);
+    if (currentView === 'admin') {
+      setCurrentView('home');
+      syncUrl('/', '');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    showToast(wasAdmin ? 'Sessão administrativa encerrada.' : 'Sessão Google encerrada.');
   };
 
   const handleSaveCase = async (
@@ -213,6 +261,8 @@ export default function App() {
     }
   };
 
+  const freePublicCases = publicCases.filter((c) => isFreeCasePrice(c.priceKz));
+
   const activeCaseForDetail = selectedCaseId
     ? publicCases.find((c) => c.id === selectedCaseId) ||
       (adminUser ? adminCases.find((c) => c.id === selectedCaseId) : null)
@@ -232,7 +282,10 @@ export default function App() {
         currentView={currentView}
         onNavigate={handleNavigate}
         adminUser={adminUser}
-        onOpenAdminLogin={() => setIsAdminLoginOpen(true)}
+        visitorUser={visitorUser}
+        onGoogleLogin={handleNavbarGoogleLogin}
+        onLogout={handleLogout}
+        isLoggingIn={isLoggingIn}
         caseCount={publicCases.length}
       />
 
@@ -241,9 +294,14 @@ export default function App() {
           <HomeView
             featuredCase={featuredCase}
             featuredCases={featuredCases}
+            freeCases={freePublicCases}
             latestCases={publicCases.slice(0, 6)}
             onSelectCase={handleSelectCase}
             onExploreCatalog={() => handleNavigate('catalog')}
+            onExploreFreeCases={() => {
+              setOpenCatalogFreeOnly(true);
+              handleNavigate('catalog');
+            }}
             onHowItWorks={() => handleNavigate('how-it-works')}
           />
         )}
@@ -252,6 +310,8 @@ export default function App() {
           <CatalogView
             cases={publicCases}
             onSelectCase={handleSelectCase}
+            initialFreeOnly={openCatalogFreeOnly}
+            onFreeOnlySynced={() => setOpenCatalogFreeOnly(false)}
           />
         )}
 
@@ -319,14 +379,30 @@ export default function App() {
 
               <div className="p-6 rounded-xl bg-[#111216] border border-stone-800/90 space-y-4">
                 <div className="text-xs font-mono text-stone-400">
-                  Segurança Centralizada: <strong className="text-[#F2EFE9]">Servidor Protegido & Cofre Isolado</strong>
+                  Segurança Centralizada: <strong className="text-[#F2EFE9]">Conta Google Administradora</strong>
                 </div>
+                {visitorUser && (
+                  <div className="p-3 rounded-lg bg-red-950/35 border border-red-900/80 text-xs font-mono text-red-200 leading-relaxed">
+                    A conta atualmente ligada ({visitorUser.name}) não tem permissões de administração.
+                  </div>
+                )}
                 <button
-                  onClick={() => setIsAdminLoginOpen(true)}
+                  onClick={handleAdminRouteLogin}
+                  disabled={isLoggingIn}
                   type="button"
-                  className="w-full py-3.5 rounded-lg bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_6px_18px_rgba(185,28,28,0.28)]"
+                  className="w-full py-3.5 rounded-lg bg-red-700 hover:bg-red-600 active:bg-red-800 disabled:opacity-60 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_6px_18px_rgba(185,28,28,0.28)] flex items-center justify-center gap-2"
                 >
-                  Entrar no Painel Administrativo
+                  {isLoggingIn ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>A verificar conta Google...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Entrar com Conta Administradora</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -334,17 +410,7 @@ export default function App() {
         )}
       </main>
 
-      <Footer
-        onNavigate={handleNavigate}
-        onOpenAdminLogin={() => setIsAdminLoginOpen(true)}
-        adminUser={adminUser}
-      />
-
-      <AdminLoginModal
-        isOpen={isAdminLoginOpen}
-        onClose={() => setIsAdminLoginOpen(false)}
-        onLoginSuccess={handleLoginSuccess}
-      />
+      <Footer onNavigate={handleNavigate} />
 
       <CaseEditorModal
         key={isEditorModalOpen ? (caseToEdit?.id || 'new') : 'closed'}

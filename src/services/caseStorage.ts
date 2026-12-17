@@ -14,9 +14,8 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
-import { INITIAL_CASES } from '../data/initialCases';
 import { CASE_CATEGORIES, AdminUser, CaseDifficulty, ColdCaseItem, ConfidentialVault, PublicationStatus, VictimProfile } from '../types/case';
 import {
   formatPlayersLabel,
@@ -24,8 +23,6 @@ import {
   normalizeCaseCategory,
   parsePlayerRange
 } from '../utils/caseStyles';
-
-export { INITIAL_CASES };
 
 interface RatingSummaryMap {
   [caseId: string]: {
@@ -140,7 +137,6 @@ class CaseStorageService {
   private unsubPublicSnapshot: (() => void) | null = null;
   private unsubAdminSnapshot: (() => void) | null = null;
   private unsubRatingSummarySnapshot: (() => void) | null = null;
-  private seedingPromise: Promise<void> | null = null;
   private hasMigratedLegacyCategories = false;
 
   constructor() {
@@ -241,7 +237,10 @@ class CaseStorageService {
       playerCount: formattedPlayers,
       minPlayers: parsedPlayers.minPlayers,
       maxPlayers: parsedPlayers.maxPlayers,
-      priceKz: typeof data.priceKz === 'number' ? data.priceKz : 2500,
+      priceKz:
+        typeof data.priceKz === 'number' && Number.isFinite(data.priceKz) && data.priceKz >= 0
+          ? data.priceKz
+          : 2500,
       evidenceImages: Array.isArray(data.evidenceImages) ? data.evidenceImages : [],
       investigationDocs: Array.isArray(data.investigationDocs) ? data.investigationDocs : [],
       includedItems: Array.isArray(data.includedItems) ? data.includedItems : [],
@@ -339,11 +338,7 @@ class CaseStorageService {
       q,
       (snapshot) => {
         if (snapshot.empty) {
-          // Fallback to stripped starter catalog only before first admin login populates Firestore
-          const fallback = INITIAL_CASES.filter((c) => c.status === 'PUBLICADO').map((c) =>
-            this.stripConfidentialVault(c)
-          );
-          this.publicCases = this.applyRatingsToCaseList(fallback);
+          this.publicCases = [];
         } else {
           const loaded = snapshot.docs
             .map((d) =>
@@ -358,13 +353,6 @@ class CaseStorageService {
       },
       (error) => {
         console.warn('Erro ao sincronizar catálogo público no Firestore:', error);
-        if (this.publicCases.length === 0) {
-          const fallback = INITIAL_CASES.filter((c) => c.status === 'PUBLICADO').map((c) =>
-            this.stripConfidentialVault(c)
-          );
-          this.publicCases = this.applyRatingsToCaseList(fallback);
-          this.notifySubscribers();
-        }
       }
     );
   }
@@ -377,7 +365,8 @@ class CaseStorageService {
       collection(db, 'cases'),
       (snapshot) => {
         if (snapshot.empty) {
-          void this.ensureInitialCasesSeeded();
+          this.adminCases = [];
+          this.notifySubscribers();
           return;
         }
         const loaded = snapshot.docs
@@ -428,30 +417,20 @@ class CaseStorageService {
     }
   }
 
-  private async ensureInitialCasesSeeded(): Promise<void> {
-    if (this.seedingPromise) return this.seedingPromise;
-    this.seedingPromise = this.seedInitialCases().finally(() => {
-      this.seedingPromise = null;
-    });
-    return this.seedingPromise;
-  }
-
   public async refreshPublicCases(): Promise<void> {
     await this.refreshRatings();
     try {
       const q = query(collection(db, 'cases'), where('status', '==', 'PUBLICADO'));
       const snap = await getDocs(q);
-      if (!snap.empty) {
-        const loaded = snap.docs
-          .map((d) =>
-            this.stripConfidentialVault(
-              this.mapFirestoreDocToCase(d.id, d.data() as Record<string, unknown>)
-            )
+      const loaded = snap.docs
+        .map((d) =>
+          this.stripConfidentialVault(
+            this.mapFirestoreDocToCase(d.id, d.data() as Record<string, unknown>)
           )
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        this.publicCases = this.applyRatingsToCaseList(loaded);
-        this.notifySubscribers();
-      }
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      this.publicCases = this.applyRatingsToCaseList(loaded);
+      this.notifySubscribers();
     } catch (err) {
       console.warn('Aviso ao atualizar casos públicos:', err);
     }
@@ -462,7 +441,8 @@ class CaseStorageService {
     try {
       const snap = await getDocs(collection(db, 'cases'));
       if (snap.empty) {
-        await this.ensureInitialCasesSeeded();
+        this.adminCases = [];
+        this.notifySubscribers();
         return;
       }
       const loaded = snap.docs
@@ -535,50 +515,65 @@ class CaseStorageService {
     return found ? { ...found } : null;
   }
 
+  public async getUserRating(caseId: string): Promise<number | null> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified || !caseId) {
+      return null;
+    }
+    try {
+      const ratingId = `${caseId}__${fbUser.uid}`;
+      const snap = await getDoc(doc(db, 'ratings', ratingId));
+      if (!snap.exists()) return null;
+      const val = snap.data()?.rating;
+      return typeof val === 'number' && val >= 1 && val <= 5 ? val : null;
+    } catch {
+      return null;
+    }
+  }
+
   public async rateCase(
     caseId: string,
-    stars: number,
-    evaluationCode: string
+    stars: number
   ): Promise<{
     success: boolean;
     rating?: number;
+    previousRating?: number | null;
+    isUpdate?: boolean;
+    noChange?: boolean;
     ratingAverage?: number;
     ratingCount?: number;
     error?: string;
-    alreadyUsed?: boolean;
   }> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) {
+      return {
+        success: false,
+        error: 'Inicie sessão com uma conta Google verificada para atribuir estrelas.'
+      };
+    }
+
+    const validatedStars = Math.round(Number(stars));
+    if (!Number.isInteger(validatedStars) || validatedStars < 1 || validatedStars > 5) {
+      return {
+        success: false,
+        error: 'Seleccione uma classificação válida entre 1 e 5 estrelas.'
+      };
+    }
+
+    const ratingId = `${caseId}__${fbUser.uid}`;
+    const rawName = (fbUser.displayName || 'Investigador').trim().slice(0, 80);
+    const authorName = rawName || 'Investigador';
+
     try {
-      const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/rate-prepare`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({
-          stars,
-          evaluationCode: evaluationCode.trim().toUpperCase()
-        })
-      });
-      const prepared = await res.json();
-
-      if (!res.ok || typeof prepared?.codeHash !== 'string') {
-        return {
-          success: false,
-          error: prepared?.error || 'Não foi possível validar o formato do código de avaliação.'
-        };
-      }
-
-      const codeHash = prepared.codeHash as string;
-      const validatedStars = Number(prepared.stars || stars);
-
       const txResult = await runTransaction(db, async (tx) => {
         const caseRef = doc(db, 'cases', caseId);
         const summaryRef = doc(db, 'caseRatingSummaries', caseId);
-        const ratingRef = doc(db, 'ratings', codeHash);
+        const ratingRef = doc(db, 'ratings', ratingId);
 
-        const [caseSnap, summarySnap] = await Promise.all([
+        const [caseSnap, summarySnap, existingRatingSnap] = await Promise.all([
           tx.get(caseRef),
-          tx.get(summaryRef)
+          tx.get(summaryRef),
+          tx.get(ratingRef)
         ]);
 
         if (!caseSnap.exists() || caseSnap.data()?.status !== 'PUBLICADO') {
@@ -601,19 +596,61 @@ class CaseStorageService {
             ? summaryData.ratingCount
             : 0;
 
-        const newSum = prevSum + validatedStars;
-        const newCount = prevCount + 1;
+        const isUpdate = existingRatingSnap.exists();
+        const previousRating = isUpdate
+          ? Number(existingRatingSnap.data()?.rating || 0)
+          : null;
+
+        if (isUpdate && previousRating === validatedStars) {
+          const currentAvg =
+            prevCount > 0 ? Math.round((prevSum / prevCount) * 10) / 10 : validatedStars;
+          return {
+            rating: validatedStars,
+            previousRating,
+            isUpdate: true,
+            noChange: true,
+            ratingAverage: currentAvg,
+            ratingCount: prevCount
+          };
+        }
+
+        let newSum: number;
+        let newCount: number;
+
+        if (isUpdate) {
+          newCount = prevCount > 0 ? prevCount : 1;
+          newSum = summarySnap.exists()
+            ? Math.max(validatedStars, prevSum - (previousRating || 0) + validatedStars)
+            : validatedStars;
+        } else {
+          newCount = prevCount + 1;
+          newSum = prevSum + validatedStars;
+        }
+
         const newAverage =
           newCount === 1 ? newSum : Math.round((newSum / newCount) * 10) / 10;
 
-        tx.set(ratingRef, {
-          id: codeHash,
-          caseId,
-          caseNumber,
-          caseTitle,
-          rating: validatedStars,
-          createdAt: serverTimestamp()
-        });
+        if (isUpdate) {
+          tx.update(ratingRef, {
+            rating: validatedStars,
+            authorName,
+            caseNumber,
+            caseTitle,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          tx.set(ratingRef, {
+            id: ratingId,
+            caseId,
+            caseNumber,
+            caseTitle,
+            authorUid: fbUser.uid,
+            authorName,
+            rating: validatedStars,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
 
         if (!summarySnap.exists()) {
           tx.set(summaryRef, {
@@ -621,7 +658,7 @@ class CaseStorageService {
             ratingSum: newSum,
             ratingCount: newCount,
             ratingAverage: newAverage,
-            lastRatingId: codeHash,
+            lastRatingId: ratingId,
             updatedAt: serverTimestamp()
           });
         } else {
@@ -629,13 +666,16 @@ class CaseStorageService {
             ratingSum: newSum,
             ratingCount: newCount,
             ratingAverage: newAverage,
-            lastRatingId: codeHash,
+            lastRatingId: ratingId,
             updatedAt: serverTimestamp()
           });
         }
 
         return {
           rating: validatedStars,
+          previousRating,
+          isUpdate,
+          noChange: false,
           ratingAverage: newAverage,
           ratingCount: newCount
         };
@@ -645,6 +685,9 @@ class CaseStorageService {
       return {
         success: true,
         rating: txResult.rating,
+        previousRating: txResult.previousRating,
+        isUpdate: txResult.isUpdate,
+        noChange: txResult.noChange,
         ratingAverage: txResult.ratingAverage,
         ratingCount: txResult.ratingCount
       };
@@ -659,15 +702,6 @@ class CaseStorageService {
         };
       }
 
-      if (code === 'already-exists') {
-        return {
-          success: false,
-          alreadyUsed: true,
-          error:
-            'Este código de avaliação já foi utilizado. Apenas 1 avaliação é permitida por compra.'
-        };
-      }
-
       if (
         code === 'permission-denied' ||
         msg.toLowerCase().includes('permission') ||
@@ -676,7 +710,7 @@ class CaseStorageService {
         return {
           success: false,
           error:
-            'Código inválido, já utilizado anteriormente ou não pertencente a este caso.'
+            'Permissão recusada no Firestore: publique as regras actualizadas (/ratings e /caseRatingSummaries) na Consola do Firebase.'
         };
       }
 
@@ -781,7 +815,12 @@ class CaseStorageService {
       playerCount: formattedPlayerCount.slice(0, 100),
       minPlayers: parsedPlayers.minPlayers,
       maxPlayers: parsedPlayers.maxPlayers,
-      priceKz: Math.max(0, Math.min(10000000, Math.round(Number(data.priceKz) || 2500))),
+      priceKz: (() => {
+        const rawKz = typeof data.priceKz === 'number' ? data.priceKz : Number(data.priceKz);
+        return Number.isFinite(rawKz) && rawKz >= 0
+          ? Math.min(10000000, Math.round(rawKz))
+          : 0;
+      })(),
       evidenceImages: (data.evidenceImages || []).slice(0, 40).map((img, idx) => ({
         id: String(img.id || `ev-${Date.now()}-${idx}`).slice(0, 80),
         title: String(img.title || `Evidência ${idx + 1}`).slice(0, 160),
@@ -1151,32 +1190,6 @@ class CaseStorageService {
       });
     } catch (e) {
       console.warn('Aviso ao remover imagem antiga:', e);
-    }
-  }
-
-  public async seedInitialCases(): Promise<void> {
-    if (!authService.isAuthenticated()) return;
-    try {
-      const existingSnap = await getDocs(collection(db, 'cases'));
-      const existingIds = new Set(existingSnap.docs.map((d) => d.id));
-
-      for (const item of INITIAL_CASES) {
-        if (!existingIds.has(item.id)) {
-          const publicPayload = this.buildFirestoreCasePayload(
-            item.id,
-            item,
-            serverTimestamp()
-          );
-          await setDoc(doc(db, 'cases', item.id), publicPayload);
-          if (item.vault) {
-            const vaultPayload = this.buildFirestoreVaultPayload(item.id, item.vault);
-            await setDoc(doc(db, 'cases', item.id, 'vault', 'secret'), vaultPayload);
-          }
-        }
-      }
-      await this.refreshAdminCases();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'cases');
     }
   }
 }

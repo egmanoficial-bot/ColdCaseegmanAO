@@ -6,14 +6,9 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
-import { INITIAL_CASES } from './src/data/initialCases.ts';
 import type { AdminUser } from './src/types/case.ts';
 
-import {
-  generateCaseEvaluationCode,
-  preparePurchaseVerifiedRatingHash,
-  RatingServiceError
-} from './server/ratingService.ts';
+import { generateCaseEvaluationCode } from './server/ratingService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
@@ -426,15 +421,7 @@ async function resolveCaseMetadataForAdmin(
       }
     }
   } catch {
-    // Fall back to seed catalog check below
-  }
-
-  const seeded = INITIAL_CASES.find((c) => c.id === caseId);
-  if (seeded) {
-    return {
-      caseNumber: seeded.caseNumber.slice(0, 40),
-      title: seeded.title.slice(0, 180)
-    };
+    // Ignore and return null below
   }
   return null;
 }
@@ -742,55 +729,6 @@ async function startServer() {
   // Health check endpoint for free Node hosting (Render, Railway, Cloud Run, UptimeRobot)
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
-  });
-
-  // Rate-limited SHA-256 hash preparation for purchase-verified ratings
-  // Validation, single-use check, case binding, and atomic summary updates are enforced in Firestore Rules
-  app.post('/api/cases/:id/rate-prepare', (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const id = String(req.params.id || '').trim();
-
-    if (!checkRateLimit(`rate-ip:${ip}`, 25, 15 * 60 * 1000)) {
-      res.status(429).json({
-        error: 'Demasiados pedidos de avaliação seguidos. Aguarde alguns minutos.'
-      });
-      return;
-    }
-
-    if (!checkRateLimit(`rate-case:${ip}:${id}`, 12, 15 * 60 * 1000)) {
-      res.status(429).json({
-        error: 'Demasiadas tentativas para este caso. Aguarde alguns minutos antes de tentar novamente.'
-      });
-      return;
-    }
-
-    try {
-      const prepared = preparePurchaseVerifiedRatingHash({
-        caseId: id,
-        evaluationCode: typeof req.body?.evaluationCode === 'string' ? req.body.evaluationCode : '',
-        stars: Number(req.body?.stars)
-      });
-
-      res.json({
-        ok: true,
-        caseId: prepared.caseId,
-        codeHash: prepared.codeHash,
-        stars: prepared.stars
-      });
-    } catch (err) {
-      if (err instanceof RatingServiceError) {
-        res.status(err.statusCode).json({
-          error: err.message,
-          errorCode: err.errorCode
-        });
-        return;
-      }
-
-      console.error('Erro inesperado ao preparar hash de avaliação:', err);
-      res.status(500).json({
-        error: 'Erro interno ao validar o formato do código de avaliação.'
-      });
-    }
   });
 
   if (!IS_PROD) {

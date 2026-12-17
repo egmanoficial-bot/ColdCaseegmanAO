@@ -215,18 +215,26 @@ service cloud.firestore {
 
     function isValidRating(data, ratingId) {
       return data.keys().hasAll([
-          'id', 'caseId', 'caseNumber', 'caseTitle', 'rating', 'createdAt'
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'authorUid', 'authorName', 'rating', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'caseId', 'caseNumber', 'caseTitle', 'rating', 'createdAt'
+          'id', 'caseId', 'caseNumber', 'caseTitle', 'authorUid', 'authorName', 'rating', 'createdAt', 'updatedAt'
         ])
         && data.id == ratingId
-        && isValidSha256(data.id)
         && isValidId(data.caseId)
+        && ratingId == data.caseId + '__' + request.auth.uid
         && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
         && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.rating is int && data.rating >= 1 && data.rating <= 5
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isOwnRatingDocId(ratingId) {
+      return ratingId.split('__').size() == 2
+        && ratingId.split('__')[1] == request.auth.uid;
     }
 
     function isValidCaseRatingSummary(data, caseId) {
@@ -241,7 +249,7 @@ service cloud.firestore {
         && data.ratingSum is int && data.ratingSum >= 1
         && data.ratingCount is int && data.ratingCount >= 1
         && data.ratingAverage is number && data.ratingAverage >= 1 && data.ratingAverage <= 5
-        && isValidSha256(data.lastRatingId)
+        && isValidId(data.lastRatingId)
         && data.updatedAt is timestamp;
     }
 
@@ -304,7 +312,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(adminUid);
     }
 
-    // Admin-only Purchase Records (zero plaintext evaluation codes stored)
+    // Admin-only Purchase Records
     match /purchases/{purchaseId} {
       allow get: if isAdmin() && isValidId(purchaseId);
       allow list: if isAdmin();
@@ -334,7 +342,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(purchaseId);
     }
 
-    // Unique Evaluation Code Registry keyed strictly by SHA-256 hash (zero plaintext codes)
+    // Admin-only Purchase Code Index
     match /purchaseCodes/{codeHash} {
       allow get: if isAdmin() && isValidSha256(codeHash);
       allow list: if isAdmin();
@@ -350,7 +358,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidSha256(codeHash);
     }
 
-    // Public Aggregated Case Rating Summaries (non-PII totals & averages updated atomically with /ratings/{lastRatingId})
+    // Public Aggregated Case Rating Summaries (non-PII totals & averages updated atomically with /ratings/{caseId}__<uid>)
     match /caseRatingSummaries/{caseId} {
       allow get: if isValidId(caseId) && (resource == null || resource.data.ratingCount >= 0);
       allow list: if resource.data.ratingCount >= 0;
@@ -360,9 +368,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            isVerifiedEmail()
+            && incoming().lastRatingId == caseId + '__' + request.auth.uid
+            && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
             && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
             && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.authorUid == request.auth.uid
             && incoming().ratingCount == 1
             && incoming().ratingSum == getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
             && incoming().ratingAverage == incoming().ratingSum
@@ -385,12 +396,28 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            incoming().lastRatingId != existing().lastRatingId
+            isVerifiedEmail()
+            && incoming().lastRatingId == caseId + '__' + request.auth.uid
             && !exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
             && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
             && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.authorUid == request.auth.uid
             && incoming().ratingCount == existing().ratingCount + 1
             && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+          ) || (
+            isVerifiedEmail()
+            && incoming().lastRatingId == caseId + '__' + request.auth.uid
+            && exists(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && get(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && get(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.authorUid == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.caseId == caseId
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.authorUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.updatedAt == request.time
+            && incoming().ratingCount == existing().ratingCount
+            && incoming().ratingSum == existing().ratingSum - get(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
             && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
             && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
           ) || (
@@ -407,16 +434,19 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(caseId);
     }
 
-    // Purchase-Verified Ratings keyed strictly by SHA-256 codeHash (admin read/delete; atomic single-use create)
+    // Google-Verified Ratings keyed strictly by <caseId>__<uid> (1 editable rating per verified Google user per case)
     match /ratings/{ratingId} {
-      allow get: if isAdmin() && isValidSha256(ratingId);
+      allow get: if isValidId(ratingId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && isOwnRatingDocId(ratingId))
+      );
       allow list: if isAdmin();
-      allow create: if isValidSha256(ratingId)
+      allow create: if isVerifiedEmail()
+        && isValidId(ratingId)
         && isValidRating(incoming(), ratingId)
         && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
         && !exists(/databases/$(database)/documents/ratings/$(ratingId))
-        && exists(/databases/$(database)/documents/purchaseCodes/$(ratingId))
-        && get(/databases/$(database)/documents/purchaseCodes/$(ratingId)).data.caseId == incoming().caseId
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO'
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
@@ -424,8 +454,26 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId))
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.lastRatingId == ratingId
         && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId)).data.updatedAt == request.time;
-      allow update: if false;
-      allow delete: if isAdmin() && isValidSha256(ratingId);
+      allow update: if isVerifiedEmail()
+        && isValidId(ratingId)
+        && isValidRating(incoming(), ratingId)
+        && existing().authorUid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().caseId == existing().caseId
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'rating', 'authorName', 'caseNumber', 'caseTitle', 'updatedAt'
+        ])
+        && exists(/databases/$(database)/documents/cases/$(existing().caseId))
+        && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.status == 'PUBLICADO'
+        && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.caseNumber == incoming().caseNumber
+        && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.title == incoming().caseTitle
+        && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(existing().caseId))
+        && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(existing().caseId)).data.lastRatingId == ratingId
+        && getAfter(/databases/$(database)/documents/caseRatingSummaries/$(existing().caseId)).data.updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(ratingId);
     }
 
     // Public Case Comments (created by verified Google users; deletable by author or admin; zero email/PII stored)

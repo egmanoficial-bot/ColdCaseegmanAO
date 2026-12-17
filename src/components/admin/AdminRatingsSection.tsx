@@ -11,7 +11,8 @@ import {
   Calendar,
   Lock,
   ChevronDown,
-  Trash2
+  Trash2,
+  User as UserIcon
 } from 'lucide-react';
 
 interface AdminRatingsSectionProps {
@@ -58,7 +59,8 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
         const q = searchQuery.trim().toLowerCase();
         const matchesTitle = r.caseTitle.toLowerCase().includes(q);
         const matchesNumber = r.caseNumber.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesNumber) {
+        const matchesAuthor = (r.authorName || '').toLowerCase().includes(q);
+        if (!matchesTitle && !matchesNumber && !matchesAuthor) {
           return false;
         }
       }
@@ -126,10 +128,10 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
           </div>
           <div className="text-xs text-stone-300 leading-relaxed space-y-1">
             <div className="font-mono font-bold text-[#F2EFE9] uppercase tracking-wider">
-              Gestão de Avaliações Verificadas
+              Gestão de Avaliações Google
             </div>
             <p>
-              Cada avaliação apresentada foi submetida com um código único de compra validado no servidor. Ao eliminar uma avaliação, o registo é removido e a média de estrelas e o total do caso são actualizados de imediato.
+              Cada avaliação apresentada foi submetida por uma conta Google verificada (1 avaliação editável por utilizador em cada caso). Ao eliminar uma avaliação, o registo é removido e a média de estrelas e o total do caso são actualizados de imediato.
             </p>
           </div>
         </div>
@@ -183,7 +185,7 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar por número ou título do caso..."
+              placeholder="Pesquisar por investigador, número ou título do caso..."
               className="w-full bg-[#0A0A0E] border border-stone-800 rounded-lg pl-10 pr-4 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
             />
           </div>
@@ -245,7 +247,7 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
           </span>
           <span>
             Campos visíveis:{' '}
-            <strong className="text-stone-300">Caso · Classificação · Data</strong>
+            <strong className="text-stone-300">Caso · Investigador · Classificação · Data</strong>
           </span>
         </div>
 
@@ -265,7 +267,7 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
                 key={item.id}
                 className="rounded-xl bg-[#111216] border border-stone-800/90 hover:border-stone-700 p-4 sm:p-5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
-                <div className="space-y-1 min-w-0 flex-1">
+                <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                     <span className="font-bold text-red-500 tracking-wider">
                       {item.caseNumber}
@@ -273,6 +275,12 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
                     <span className="text-stone-600">·</span>
                     <span className="text-[#F2EFE9] font-cinzel font-bold text-sm sm:text-base truncate max-w-lg">
                       {item.caseTitle}
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 text-xs font-mono text-stone-400">
+                    <UserIcon className="w-3.5 h-3.5 text-stone-500" />
+                    <span className="text-stone-200 font-bold">
+                      {item.authorName || 'Investigador Google'}
                     </span>
                   </div>
                 </div>
@@ -287,7 +295,7 @@ export const AdminRatingsSection: React.FC<AdminRatingsSectionProps> = ({
 
                   <div className="inline-flex items-center gap-1.5 text-stone-400 tabular-nums">
                     <Calendar className="w-3.5 h-3.5 text-stone-500" />
-                    <span>{formatDateTime(item.createdAt)}</span>
+                    <span>{formatDateTime(item.updatedAt || item.createdAt)}</span>
                   </div>
 
                   {confirmDeleteId === item.id ? (

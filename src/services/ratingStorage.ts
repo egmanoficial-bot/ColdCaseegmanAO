@@ -53,17 +53,19 @@ class RatingStorageService {
   }
 
   private mapDocToAdminRating(docId: string, data: Record<string, unknown>): AdminRatingRecord {
-    const uiId = `rat_${docId.slice(0, 12)}`;
+    const uiId = `rat_${docId.slice(0, 12)}_${Math.abs(docId.length)}`;
     const caseId = String(data.caseId || '');
     this.recordIdToMeta.set(uiId, { docId, caseId });
     return {
-      // Use deterministic non-reversible UI key prefix; never expose full codeHash or purchaseId
       id: uiId,
       caseId,
       caseNumber: String(data.caseNumber || ''),
       caseTitle: String(data.caseTitle || ''),
+      authorUid: typeof data.authorUid === 'string' ? data.authorUid : undefined,
+      authorName: typeof data.authorName === 'string' && data.authorName.trim() ? data.authorName.trim() : undefined,
       rating: typeof data.rating === 'number' ? data.rating : 0,
-      createdAt: toIsoString(data.createdAt)
+      createdAt: toIsoString(data.createdAt),
+      updatedAt: data.updatedAt ? toIsoString(data.updatedAt) : undefined
     };
   }
 

@@ -146,8 +146,11 @@ export interface AdminRatingRecord {
   caseId: string;
   caseNumber: string;
   caseTitle: string;
+  authorUid?: string;
+  authorName?: string;
   rating: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface VisitorGoogleUser {

@@ -152,6 +152,7 @@ export class AuthService {
     success: boolean;
     error?: string;
     visitor?: VisitorGoogleUser;
+    adminUser?: AdminUser | null;
   }> {
     try {
       const credential = await signInWithPopup(auth, googleAuthProvider);
@@ -159,31 +160,38 @@ export class AuthService {
       const visitor = mapFirebaseUserToVisitor(fbUser);
       if (!visitor) {
         await signOut(auth);
+        this.firebaseUser = null;
+        this.currentUser = null;
         this.visitorUser = null;
         this.notifyListeners();
         return {
           success: false,
-          error: 'É necessária uma conta Google com e-mail verificado para comentar.'
+          error: 'É necessária uma conta Google com e-mail verificado para iniciar sessão.'
         };
       }
 
       this.visitorUser = visitor;
+      let verifiedAdmin: AdminUser | null = null;
 
-      // Also check transparently if the signed-in account is the platform admin
+      // Also check strictly on the backend if the signed-in account is the authorized admin
       try {
         const token = await fbUser.getIdToken();
-        const verifiedAdmin = await this.verifyAdminWithServer(token);
+        verifiedAdmin = await this.verifyAdminWithServer(token);
         if (verifiedAdmin) {
           this.firebaseUser = fbUser;
           this.currentUser = verifiedAdmin;
           await this.ensureAdminRegistryDoc(fbUser, verifiedAdmin);
+        } else {
+          this.firebaseUser = null;
+          this.currentUser = null;
         }
       } catch {
-        // Non-admin visitor; keep visitor session cleanly
+        this.firebaseUser = null;
+        this.currentUser = null;
       }
 
       this.notifyListeners();
-      return { success: true, visitor };
+      return { success: true, visitor, adminUser: verifiedAdmin };
     } catch (err: unknown) {
       return {
         success: false,

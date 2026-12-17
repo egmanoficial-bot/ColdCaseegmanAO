@@ -62,6 +62,10 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
     {
       q: 'A solução fica visível logo no início do PDF?',
       a: 'Não. A solução está separada no Envelope Selado #03 na última página, para ser consultada apenas depois de preencher a folha de dedução.'
+    },
+    {
+      q: 'Existem casos gratuitos para experimentar?',
+      a: 'Sim. Periodicamente libertamos casos com a etiqueta GRÁTIS (0 Kz) na secção de Casos Gratuitos da página inicial e no Arquivo. Basta abrir o processo e solicitar o PDF gratuitamente pelo WhatsApp, sem pagamento.'
     }
   ];
 

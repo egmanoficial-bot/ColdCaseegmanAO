@@ -48,6 +48,11 @@ export function isSupportedCurrency(value: unknown): value is SupportedCurrency 
   return value === 'AOA' || value === 'BRL' || value === 'EUR';
 }
 
+export function isFreeCasePrice(priceKz: unknown): boolean {
+  const num = typeof priceKz === 'number' ? priceKz : Number(priceKz);
+  return !Number.isFinite(num) || num <= 0;
+}
+
 export function convertPriceFromKz(
   priceKz: number,
   currency: SupportedCurrency
