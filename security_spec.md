@@ -10,6 +10,7 @@
 7. Purchase records (`/purchases/{purchaseId}`) and legacy code hashes (`/purchaseCodes/{codeHash}`) are strictly readable, listable, writable, and deletable only by verified admins (`isAdmin()`). Clients/visitors have zero read or write access.
 8. Public case comments (`/comments/{commentId}`) can be read publicly per case (`caseId is string`) or listed globally by `isAdmin()`, created ONLY by verified Google-signed-in users (`isVerifiedEmail()`) referencing an existing `PUBLICADO` `/cases/{caseId}` with `authorUid == request.auth.uid`, zero email/PII fields, length 2–1000 chars, immutable (`update: if false`), and deletable ONLY by `isAdmin()` or the comment author (`existing().authorUid == request.auth.uid`).
 9. Case documents (`/cases/{caseId}`) enforce the 12-value `category` allowlist, 6-value `difficulty` allowlist (`Fácil`, `Normal`, `Intermédio`, `Difícil`, `Extremo`, `Pericial`), bounded optional `victims` list (0..100 entries with validated fields for multi-victim or victimless investigations), and integer player range `1 <= minPlayers <= maxPlayers <= 100`.
+10. Anonymous analytics telemetry (`/analyticsSessions/{sessionId}` and `/analyticsCaseVisits/{visitId}`) stores zero PII, enforces strict schema validation, monotonic counter progression, Master Gate linking (`analyticsCaseVisits` requires existing parent `analyticsSessions` with matching `visitorId` and existing `PUBLICADO` `/cases/{caseId}`), and strictly restricts all `read` (`get` and `list`) and `delete` access to `isAdmin()`.
 
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated user attempts `get` on a `RASCUNHO` case.
@@ -22,5 +23,5 @@
 8. Signed-in Google user attempts to create `/ratings/{caseId}__otherUid` or a custom ID (`rating-2`) to bypass the 1-vote-per-user-per-case limit.
 9. Signed-in Google user attempts to update another user's `/ratings/{caseId}__otherUid` or modify `authorUid`, `caseId`, or `createdAt` on their own rating.
 10. Signed-in Google user attempts to update `/caseRatingSummaries/{caseId}` without atomically creating/updating their own `/ratings/{caseId}__{uid}` or tries to inflate `ratingCount` / `ratingSum`.
-11. Unauthenticated user or non-admin attempts `get` on another user's `/ratings/{id}` or `list` on `/ratings` or `/purchases`.
-12. Unauthenticated user attempts `create` on `/comments/{commentId}`, or signed-in non-admin attempts to spoof `authorUid`, attach `authorEmail` / >1000 chars, comment on a `RASCUNHO` case, `update` a comment, or `delete` another user's comment.
+11. Unauthenticated user or non-admin attempts `get` or `list` on `/ratings`, `/purchases`, `/analyticsSessions`, or `/analyticsCaseVisits`.
+12. Visitor attempts to decrement `durationSec`/`pageViews`, mutate `visitorId`/`createdAt`, attach unknown shadow keys to `analyticsSessions`, or create `analyticsCaseVisits` for a non-existent session or unpublished `RASCUNHO` case.

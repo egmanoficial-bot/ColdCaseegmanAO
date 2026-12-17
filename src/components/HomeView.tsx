@@ -20,6 +20,7 @@ import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers } from '../utils/caseStyles';
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
 import { HeroNoirAnimatedBackdrop } from './HeroNoirAnimatedBackdrop';
+import { analyticsService } from '../services/analyticsService';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
 
 interface HomeViewProps {
@@ -129,7 +130,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-5 pt-2">
               <button
-                onClick={onExploreCatalog}
+                onClick={() => {
+                  analyticsService.trackClick('hero_explore');
+                  onExploreCatalog();
+                }}
                 type="button"
                 className="inline-flex items-center gap-3 px-6 py-3.5 bg-red-700 hover:bg-red-600 active:bg-red-800 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shadow-[0_6px_24px_rgba(185,28,28,0.35)]"
               >
@@ -138,7 +142,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
 
               <button
-                onClick={onHowItWorks}
+                onClick={() => {
+                  analyticsService.trackClick('hero_how_it_works');
+                  onHowItWorks();
+                }}
                 type="button"
                 className="inline-flex items-center gap-2 px-5 py-3.5 border border-stone-700 hover:border-stone-500 bg-[#0A0A0C]/70 text-stone-200 hover:text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -475,7 +482,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             )}
 
                             <button
-                              onClick={() => onSelectCase(item.id)}
+                              onClick={() => {
+                                analyticsService.trackClick('home_featured_case');
+                                onSelectCase(item.id);
+                              }}
                               type="button"
                               className="inline-flex items-center gap-2.5 px-6 py-3 bg-red-700 hover:bg-red-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
                             >
@@ -527,7 +537,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               const isAngolaFree = (freeItem.countryRegion || '').toLowerCase().includes('angola');
               return (
                 <article
-                  onClick={() => onSelectCase(freeItem.id)}
+                  onClick={() => {
+                    analyticsService.trackClick('home_free_case');
+                    onSelectCase(freeItem.id);
+                  }}
                   className="group cursor-pointer grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch p-5 sm:p-7 bg-gradient-to-br from-[#0C1713] via-[#111318] to-[#0B0C10] border border-emerald-700/60 hover:border-emerald-500 transition-all duration-200 shadow-[0_20px_50px_rgba(16,185,129,0.1)]"
                 >
                   {/* Fotografia do dossiê gratuito */}
@@ -635,6 +648,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
+                          analyticsService.trackClick('home_free_case');
                           onSelectCase(freeItem.id);
                         }}
                         type="button"
@@ -657,7 +671,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <CaseFolderCard
                     key={fc.id}
                     caseItem={fc}
-                    onSelect={onSelectCase}
+                    onSelect={(id) => {
+                      analyticsService.trackClick('home_free_case');
+                      onSelectCase(id);
+                    }}
                     mark={marks[fc.id] || null}
                     onToggleMark={toggleMark}
                   />
@@ -696,7 +713,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <CaseFolderCard
                 key={c.id}
                 caseItem={c}
-                onSelect={onSelectCase}
+                onSelect={(id) => {
+                  analyticsService.trackClick('catalog_case_card');
+                  onSelectCase(id);
+                }}
                 mark={marks[c.id] || null}
                 onToggleMark={toggleMark}
               />

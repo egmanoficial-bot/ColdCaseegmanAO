@@ -278,6 +278,132 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAnalyticsDateKeys(data) {
+      return data.dateKey is string
+        && data.dateKey.size() == 10
+        && data.dateKey.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && data.monthKey is string
+        && data.monthKey.size() == 7
+        && data.monthKey.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
+        && data.yearKey is string
+        && data.yearKey.size() == 4
+        && data.yearKey.matches('^20[0-9]{2}$')
+        && data.monthKey == data.dateKey[0:7]
+        && data.yearKey == data.dateKey[0:4];
+    }
+
+    function isValidPagesVisited(m) {
+      return m is map
+        && m.size() <= 4
+        && m.keys().hasOnly(['home', 'catalog', 'case-detail', 'how-it-works'])
+        && (!('home' in m) || (m.home is int && m.home >= 0 && m.home <= 500))
+        && (!('catalog' in m) || (m.catalog is int && m.catalog >= 0 && m.catalog <= 500))
+        && (!('case-detail' in m) || (m['case-detail'] is int && m['case-detail'] >= 0 && m['case-detail'] <= 500))
+        && (!('how-it-works' in m) || (m['how-it-works'] is int && m['how-it-works'] >= 0 && m['how-it-works'] <= 500));
+    }
+
+    function isValidClickCounts(m) {
+      return m is map
+        && m.size() <= 14
+        && m.keys().hasOnly([
+          'hero_explore', 'hero_how_it_works', 'hero_detective', 'hero_detective_case',
+          'home_free_case', 'home_featured_case', 'catalog_case_card', 'catalog_free_filter',
+          'case_whatsapp_cta', 'case_share', 'case_diary_mark', 'case_evidence_zoom',
+          'nav_google_login', 'nav_links'
+        ])
+        && (!('hero_explore' in m) || (m.hero_explore is int && m.hero_explore >= 0 && m.hero_explore <= 500))
+        && (!('hero_how_it_works' in m) || (m.hero_how_it_works is int && m.hero_how_it_works >= 0 && m.hero_how_it_works <= 500))
+        && (!('hero_detective' in m) || (m.hero_detective is int && m.hero_detective >= 0 && m.hero_detective <= 500))
+        && (!('hero_detective_case' in m) || (m.hero_detective_case is int && m.hero_detective_case >= 0 && m.hero_detective_case <= 500))
+        && (!('home_free_case' in m) || (m.home_free_case is int && m.home_free_case >= 0 && m.home_free_case <= 500))
+        && (!('home_featured_case' in m) || (m.home_featured_case is int && m.home_featured_case >= 0 && m.home_featured_case <= 500))
+        && (!('catalog_case_card' in m) || (m.catalog_case_card is int && m.catalog_case_card >= 0 && m.catalog_case_card <= 500))
+        && (!('catalog_free_filter' in m) || (m.catalog_free_filter is int && m.catalog_free_filter >= 0 && m.catalog_free_filter <= 500))
+        && (!('case_whatsapp_cta' in m) || (m.case_whatsapp_cta is int && m.case_whatsapp_cta >= 0 && m.case_whatsapp_cta <= 500))
+        && (!('case_share' in m) || (m.case_share is int && m.case_share >= 0 && m.case_share <= 500))
+        && (!('case_diary_mark' in m) || (m.case_diary_mark is int && m.case_diary_mark >= 0 && m.case_diary_mark <= 500))
+        && (!('case_evidence_zoom' in m) || (m.case_evidence_zoom is int && m.case_evidence_zoom >= 0 && m.case_evidence_zoom <= 500))
+        && (!('nav_google_login' in m) || (m.nav_google_login is int && m.nav_google_login >= 0 && m.nav_google_login <= 500))
+        && (!('nav_links' in m) || (m.nav_links is int && m.nav_links >= 0 && m.nav_links <= 500));
+    }
+
+    function isValidTabClicks(m) {
+      return m is map
+        && m.size() <= 4
+        && m.keys().hasOnly(['descricao', 'evidencias', 'pistas', 'instrucoes'])
+        && (!('descricao' in m) || (m.descricao is int && m.descricao >= 0 && m.descricao <= 200))
+        && (!('evidencias' in m) || (m.evidencias is int && m.evidencias >= 0 && m.evidencias <= 200))
+        && (!('pistas' in m) || (m.pistas is int && m.pistas >= 0 && m.pistas <= 200))
+        && (!('instrucoes' in m) || (m.instrucoes is int && m.instrucoes >= 0 && m.instrucoes <= 200));
+    }
+
+    function isValidAnalyticsSession(data, sessionId) {
+      return data.keys().hasAll([
+          'id', 'visitorId', 'dateKey', 'monthKey', 'yearKey',
+          'entryPath', 'lastPath', 'deviceType', 'referrerHost',
+          'pageViews', 'durationSec', 'retained',
+          'pagesVisited', 'clickCounts', 'casesViewed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'visitorId', 'dateKey', 'monthKey', 'yearKey',
+          'entryPath', 'lastPath', 'deviceType', 'referrerHost',
+          'pageViews', 'durationSec', 'retained',
+          'pagesVisited', 'clickCounts', 'casesViewed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == sessionId
+        && isValidId(data.visitorId)
+        && data.visitorId.size() >= 12 && data.visitorId.size() <= 64
+        && isValidAnalyticsDateKeys(data)
+        && data.entryPath in ['home', 'catalog', 'case-detail', 'how-it-works']
+        && data.lastPath in ['home', 'catalog', 'case-detail', 'how-it-works']
+        && data.deviceType in ['mobile', 'desktop']
+        && data.referrerHost is string && data.referrerHost.size() <= 100
+        && data.pageViews is int && data.pageViews >= 1 && data.pageViews <= 500
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.retained is bool
+        && isValidPagesVisited(data.pagesVisited)
+        && isValidClickCounts(data.clickCounts)
+        && data.casesViewed is list && data.casesViewed.size() <= 40
+        && (data.casesViewed.size() == 0 || (data.casesViewed[0] is string && data.casesViewed[0].size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalyticsCaseVisit(data, visitId) {
+      return data.keys().hasAll([
+          'id', 'sessionId', 'visitorId', 'caseId', 'caseNumber', 'caseTitle',
+          'dateKey', 'monthKey', 'yearKey',
+          'views', 'durationSec', 'whatsappClicks', 'shareClicks', 'tabClicks',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sessionId', 'visitorId', 'caseId', 'caseNumber', 'caseTitle',
+          'dateKey', 'monthKey', 'yearKey',
+          'views', 'durationSec', 'whatsappClicks', 'shareClicks', 'tabClicks',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == visitId
+        && isValidId(data.sessionId)
+        && data.sessionId.size() >= 12 && data.sessionId.size() <= 80
+        && isValidId(data.visitorId)
+        && data.visitorId.size() >= 12 && data.visitorId.size() <= 64
+        && isValidId(data.caseId)
+        && data.caseId.size() <= 80
+        && visitId == data.sessionId + '__' + data.caseId
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && isValidAnalyticsDateKeys(data)
+        && data.views is int && data.views >= 1 && data.views <= 200
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.whatsappClicks is int && data.whatsappClicks >= 0 && data.whatsappClicks <= 100
+        && data.shareClicks is int && data.shareClicks >= 0 && data.shareClicks <= 100
+        && isValidTabClicks(data.tabClicks)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
     match /cases/{caseId} {
       allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
@@ -494,6 +620,81 @@ service cloud.firestore {
         isAdmin() ||
         (isVerifiedEmail() && existing().authorUid == request.auth.uid)
       );
+    }
+
+    // Anonymous Site Session Telemetry (write-only for visitors, strictly readable/deletable by verified admins; zero PII)
+    match /analyticsSessions/{sessionId} {
+      allow get: if isAdmin() && isValidId(sessionId);
+      allow list: if isAdmin();
+      allow create: if isValidId(sessionId)
+        && sessionId.size() >= 12 && sessionId.size() <= 80
+        && isValidAnalyticsSession(incoming(), sessionId)
+        && !exists(/databases/$(database)/documents/analyticsSessions/$(sessionId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().pageViews <= 10
+        && incoming().durationSec <= 600;
+      allow update: if isValidId(sessionId)
+        && sessionId.size() >= 12 && sessionId.size() <= 80
+        && isValidAnalyticsSession(incoming(), sessionId)
+        && incoming().id == existing().id
+        && incoming().visitorId == existing().visitorId
+        && incoming().dateKey == existing().dateKey
+        && incoming().monthKey == existing().monthKey
+        && incoming().yearKey == existing().yearKey
+        && incoming().entryPath == existing().entryPath
+        && incoming().deviceType == existing().deviceType
+        && incoming().referrerHost == existing().referrerHost
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().pageViews >= existing().pageViews
+        && incoming().durationSec >= existing().durationSec
+        && incoming().casesViewed.size() >= existing().casesViewed.size()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastPath', 'pageViews', 'durationSec', 'retained',
+          'pagesVisited', 'clickCounts', 'casesViewed', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // Anonymous Per-Case Engagement Telemetry keyed by <sessionId>__<caseId> (strictly readable/deletable by verified admins)
+    match /analyticsCaseVisits/{visitId} {
+      allow get: if isAdmin() && isValidId(visitId);
+      allow list: if isAdmin();
+      allow create: if isValidId(visitId)
+        && visitId.size() >= 14 && visitId.size() <= 128
+        && isValidAnalyticsCaseVisit(incoming(), visitId)
+        && !exists(/databases/$(database)/documents/analyticsCaseVisits/$(visitId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().views <= 10
+        && incoming().durationSec <= 600
+        && exists(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId))
+        && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.visitorId == incoming().visitorId
+        && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO';
+      allow update: if isValidId(visitId)
+        && visitId.size() >= 14 && visitId.size() <= 128
+        && isValidAnalyticsCaseVisit(incoming(), visitId)
+        && incoming().id == existing().id
+        && incoming().sessionId == existing().sessionId
+        && incoming().visitorId == existing().visitorId
+        && incoming().caseId == existing().caseId
+        && incoming().caseNumber == existing().caseNumber
+        && incoming().caseTitle == existing().caseTitle
+        && incoming().dateKey == existing().dateKey
+        && incoming().monthKey == existing().monthKey
+        && incoming().yearKey == existing().yearKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().views >= existing().views
+        && incoming().durationSec >= existing().durationSec
+        && incoming().whatsappClicks >= existing().whatsappClicks
+        && incoming().shareClicks >= existing().shareClicks
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'views', 'durationSec', 'whatsappClicks', 'shareClicks', 'tabClicks', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(visitId);
     }
   }
 }

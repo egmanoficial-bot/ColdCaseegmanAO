@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ColdCaseItem } from '../types/case';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { isFreeCasePrice } from '../utils/currency';
+import { analyticsService } from '../services/analyticsService';
 
 const HERO_DETECTIVE_IMG = '/assets/aistudio/hero_detective_board.jpg';
 
@@ -740,6 +741,7 @@ export const HeroNoirAnimatedBackdrop: React.FC<HeroNoirAnimatedBackdropProps> =
     det.clickFlash = 1;
     det.hatTip = 1;
     det.inspectTimer = 1.4;
+    analyticsService.trackClick('hero_detective');
 
     setActiveClueIndex((prev) => {
       const total = Math.max(playableCases.length, DETECTIVE_FIELD_NOTES.length);
@@ -829,7 +831,10 @@ export const HeroNoirAnimatedBackdrop: React.FC<HeroNoirAnimatedBackdropProps> =
               {onSelectCase && (
                 <button
                   type="button"
-                  onClick={() => onSelectCase(activeCase.id)}
+                  onClick={() => {
+                    analyticsService.trackClick('hero_detective_case');
+                    onSelectCase(activeCase.id);
+                  }}
                   className="w-full py-2 px-3 bg-red-700 hover:bg-red-600 text-white text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <span>Abrir este Processo</span>

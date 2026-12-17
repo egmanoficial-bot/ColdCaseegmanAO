@@ -14,6 +14,7 @@ import { ColdCaseItem, AdminUser, VisitorGoogleUser } from './types/case';
 import { Lock, CheckCircle2, ShieldAlert, Loader2, ShieldCheck } from 'lucide-react';
 import { CurrencyProvider } from './context/CurrencyContext';
 import { isFreeCasePrice } from './utils/currency';
+import { analyticsService } from './services/analyticsService';
 
 declare global {
   interface Window {
@@ -24,6 +25,7 @@ declare global {
 export default function App() {
   const [currentView, setCurrentView] = useState<'home' | 'catalog' | 'case-detail' | 'how-it-works' | 'admin'>('home');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [routeResolved, setRouteResolved] = useState(false);
   const lastTrackedRouteRef = useRef<string | null>(null);
 
   const [adminUser, setAdminUser] = useState<AdminUser | null>(() => authService.getCurrentUser());
@@ -98,6 +100,7 @@ export default function App() {
       setCurrentView('home');
     };
     checkRoute();
+    setRouteResolved(true);
     window.addEventListener('popstate', checkRoute);
     window.addEventListener('hashchange', checkRoute);
     return () => {
@@ -110,6 +113,9 @@ export default function App() {
   }, [reloadCases]);
 
   useEffect(() => {
+    if (!routeResolved) return;
+    analyticsService.trackPageView(currentView, selectedCaseId);
+
     const routeKey = `${currentView}:${selectedCaseId || ''}`;
     if (lastTrackedRouteRef.current === null) {
       // A primeira visualização já é registada pelo código base no <head> do index.html
@@ -123,7 +129,7 @@ export default function App() {
     if (currentView !== 'admin' && typeof window.fbq === 'function') {
       window.fbq('track', 'PageView');
     }
-  }, [currentView, selectedCaseId]);
+  }, [routeResolved, currentView, selectedCaseId]);
 
   const syncUrl = useCallback((url: string, fallbackHash: string) => {
     try {
@@ -134,6 +140,9 @@ export default function App() {
   }, []);
 
   const handleNavigate = (view: 'home' | 'catalog' | 'how-it-works' | 'admin') => {
+    if (view !== 'admin') {
+      analyticsService.trackClick('nav_links');
+    }
     setCurrentView(view);
     if (view === 'admin') {
       syncUrl('/admin', '#/admin');
@@ -169,6 +178,7 @@ export default function App() {
 
   const handleNavbarGoogleLogin = async () => {
     if (isLoggingIn) return;
+    analyticsService.trackClick('nav_google_login');
     setIsLoggingIn(true);
     try {
       const res = await authService.loginVisitorWithGoogle();

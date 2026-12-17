@@ -37,6 +37,7 @@ import { getCategoryStyle, getCaseVictims, getDifficultyCardStyle, normalizeCase
 import { CurrencySelector } from './CurrencyControls';
 import { useCurrency } from '../context/CurrencyContext';
 import { CURRENCY_MAP, isFreeCasePrice } from '../utils/currency';
+import { analyticsService } from '../services/analyticsService';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
 const VIEW_MODE_STORAGE_KEY = 'coldcase_archive_view_mode_v2';
@@ -669,12 +670,17 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const activeViewMeta =
     ARCHIVE_VIEW_MODES.find((mode) => mode.id === viewMode) || ARCHIVE_VIEW_MODES[0];
 
+  const handleSelectCaseCard = (caseId: string) => {
+    analyticsService.trackClick('catalog_case_card');
+    onSelectCase(caseId);
+  };
+
   const renderGridCases = (items: ColdCaseItem[]) => {
     if (viewMode === 'folder-grid') {
       return (
         <ArchiveFolderGridView
           cases={items}
-          onSelectCase={onSelectCase}
+          onSelectCase={handleSelectCaseCard}
           marks={marks}
           onToggleMark={toggleMark}
         />
@@ -684,7 +690,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       return (
         <ArchiveMagazineGridView
           cases={items}
-          onSelectCase={onSelectCase}
+          onSelectCase={handleSelectCaseCard}
           marks={marks}
           onToggleMark={toggleMark}
         />
@@ -694,7 +700,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       return (
         <ArchiveImmersiveGridView
           cases={items}
-          onSelectCase={onSelectCase}
+          onSelectCase={handleSelectCaseCard}
           marks={marks}
           onToggleMark={toggleMark}
         />
@@ -703,7 +709,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return (
       <ArchiveModernGridView
         cases={items}
-        onSelectCase={onSelectCase}
+        onSelectCase={handleSelectCaseCard}
         marks={marks}
         onToggleMark={toggleMark}
       />
@@ -941,6 +947,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             {freeCasesCount > 0 && (
               <button
                 onClick={() => {
+                  analyticsService.trackClick('catalog_free_filter');
                   setOnlyFreeCases((prev) => !prev);
                   setCurrentPage(1);
                 }}
@@ -1066,21 +1073,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           viewMode === 'carousel' ? (
             <ArchiveCarouselView
               cases={orderedCases}
-              onSelectCase={onSelectCase}
+              onSelectCase={handleSelectCaseCard}
               marks={marks}
               onToggleMark={toggleMark}
             />
           ) : viewMode === 'hover-list' ? (
             <ArchiveHoverListView
               cases={paginatedCases}
-              onSelectCase={onSelectCase}
+              onSelectCase={handleSelectCaseCard}
               marks={marks}
               onToggleMark={toggleMark}
             />
           ) : viewMode === 'compact-list' ? (
             <ArchiveCompactListView
               cases={paginatedCases}
-              onSelectCase={onSelectCase}
+              onSelectCase={handleSelectCaseCard}
               marks={marks}
               onToggleMark={toggleMark}
               allPublishedCount={publishedCases.length}

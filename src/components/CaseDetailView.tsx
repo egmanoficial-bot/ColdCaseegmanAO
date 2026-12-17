@@ -33,6 +33,8 @@ import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/cas
 import { useCurrency } from '../context/CurrencyContext';
 import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice } from '../utils/currency';
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
+import { analyticsService } from '../services/analyticsService';
+import { AnalyticsCaseTabKey } from '../types/analytics';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -100,6 +102,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   );
 
   useEffect(() => {
+    analyticsService.trackCaseOpen(caseItem);
+  }, [caseItem]);
+
+  useEffect(() => {
     if (!selectedImage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -110,7 +116,13 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedImage]);
 
+  const handleSelectTab = (tab: AnalyticsCaseTabKey) => {
+    setActiveTab(tab);
+    analyticsService.trackCaseTab(caseItem.id, tab);
+  };
+
   const handleCopyShareLink = async () => {
+    analyticsService.trackCaseShareClick(caseItem.id);
     try {
       const shareUrl = `${window.location.origin}/#case=${encodeURIComponent(caseItem.id)}`;
       await navigator.clipboard.writeText(shareUrl);
@@ -324,7 +336,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           <button
             role="tab"
             aria-selected={activeTab === 'descricao'}
-            onClick={() => setActiveTab('descricao')}
+            onClick={() => handleSelectTab('descricao')}
             type="button"
             className={`px-4 py-3.5 text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer border-b-2 ${
               activeTab === 'descricao'
@@ -339,7 +351,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           <button
             role="tab"
             aria-selected={activeTab === 'evidencias'}
-            onClick={() => setActiveTab('evidencias')}
+            onClick={() => handleSelectTab('evidencias')}
             type="button"
             className={`px-4 py-3.5 text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer border-b-2 ${
               activeTab === 'evidencias'
@@ -354,7 +366,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           <button
             role="tab"
             aria-selected={activeTab === 'pistas'}
-            onClick={() => setActiveTab('pistas')}
+            onClick={() => handleSelectTab('pistas')}
             type="button"
             className={`px-4 py-3.5 text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer border-b-2 ${
               activeTab === 'pistas'
@@ -369,7 +381,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           <button
             role="tab"
             aria-selected={activeTab === 'instrucoes'}
-            onClick={() => setActiveTab('instrucoes')}
+            onClick={() => handleSelectTab('instrucoes')}
             type="button"
             className={`px-4 py-3.5 text-xs font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer border-b-2 ${
               activeTab === 'instrucoes'
@@ -664,7 +676,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   {visibleEvidence.map((img, index) => (
                     <figure
                       key={img.id}
-                      onClick={() => setSelectedImage(img)}
+                      onClick={() => {
+                        analyticsService.trackClick('case_evidence_zoom');
+                        setSelectedImage(img);
+                      }}
                       className="group cursor-pointer border border-stone-800 bg-[#0B0B0E] p-3.5 space-y-3 hover:border-stone-600 transition-colors"
                     >
                       <div className="relative aspect-[16/10] bg-[#0A0A0C] border border-stone-800 overflow-hidden">
@@ -734,6 +749,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
                         className="text-red-400 hover:text-red-300 underline underline-offset-4"
                       >
                         {isFree ? 'Pedir processo gratuito' : 'Pedir processo completo'}
@@ -936,6 +952,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
               className={`inline-flex items-center justify-center gap-2.5 px-7 py-4 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shrink-0 ${
                 isFree
                   ? 'bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 shadow-[0_6px_24px_rgba(5,150,105,0.35)]'
@@ -958,7 +975,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                 O seu diário:
               </span>
               <button
-                onClick={() => toggleMark(caseItem.id, 'played')}
+                onClick={() => {
+                  analyticsService.trackClick('case_diary_mark');
+                  toggleMark(caseItem.id, 'played');
+                }}
                 type="button"
                 aria-pressed={currentMark === 'played'}
                 className={`py-1.5 px-3 border text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -971,7 +991,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                 <span>Já Jogado</span>
               </button>
               <button
-                onClick={() => toggleMark(caseItem.id, 'wishlist')}
+                onClick={() => {
+                  analyticsService.trackClick('case_diary_mark');
+                  toggleMark(caseItem.id, 'wishlist');
+                }}
                 type="button"
                 aria-pressed={currentMark === 'wishlist'}
                 className={`py-1.5 px-3 border text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -995,6 +1018,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                 href={`https://wa.me/?text=${shareText}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => analyticsService.trackCaseShareClick(caseItem.id)}
                 className="px-2.5 py-1 border border-stone-800 bg-[#111116] hover:border-stone-600 hover:text-[#F2EFE9] transition-colors"
               >
                 WhatsApp

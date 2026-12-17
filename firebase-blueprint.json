@@ -227,6 +227,90 @@
         "content",
         "createdAt"
       ]
+    },
+    "AnalyticsSession": {
+      "title": "AnalyticsSession",
+      "description": "Anonymous visitor session telemetry tracking daily/monthly/yearly site visits, retention, active time spent, paths traversed, and UI clicks (zero PII)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 12, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorId": { "type": "string", "minLength": 12, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+        "yearKey": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^20[0-9]{2}$" },
+        "entryPath": { "type": "string", "enum": ["home", "catalog", "case-detail", "how-it-works"] },
+        "lastPath": { "type": "string", "enum": ["home", "catalog", "case-detail", "how-it-works"] },
+        "deviceType": { "type": "string", "enum": ["mobile", "desktop"] },
+        "referrerHost": { "type": "string", "maxLength": 100 },
+        "pageViews": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "retained": { "type": "boolean" },
+        "pagesVisited": { "type": "object" },
+        "clickCounts": { "type": "object" },
+        "casesViewed": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "visitorId",
+        "dateKey",
+        "monthKey",
+        "yearKey",
+        "entryPath",
+        "lastPath",
+        "deviceType",
+        "referrerHost",
+        "pageViews",
+        "durationSec",
+        "retained",
+        "pagesVisited",
+        "clickCounts",
+        "casesViewed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsCaseVisit": {
+      "title": "AnalyticsCaseVisit",
+      "description": "Per-session per-case engagement record measuring real case views, time spent reading a dossier, WhatsApp CTA clicks, shares, and dossier tab clicks",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 14, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "minLength": 12, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorId": { "type": "string", "minLength": 12, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+        "yearKey": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^20[0-9]{2}$" },
+        "views": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "whatsappClicks": { "type": "integer" },
+        "shareClicks": { "type": "integer" },
+        "tabClicks": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "visitorId",
+        "caseId",
+        "caseNumber",
+        "caseTitle",
+        "dateKey",
+        "monthKey",
+        "yearKey",
+        "views",
+        "durationSec",
+        "whatsappClicks",
+        "shareClicks",
+        "tabClicks",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -261,6 +345,14 @@
     "/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
       "description": "Public case comments created by authenticated Google users, queryable per case publicly or globally by verified admins, and deletable by the author or verified admins"
+    },
+    "/analyticsSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AnalyticsSession" },
+      "description": "Admin-readable real visitor session telemetry tracking views, retention, active time spent, navigation paths, and click events (write-only for visitors, read strictly by verified admins)"
+    },
+    "/analyticsCaseVisits/{visitId}": {
+      "schema": { "$ref": "#/entities/AnalyticsCaseVisit" },
+      "description": "Admin-readable per-session per-case engagement telemetry measuring real case views, dwell duration, WhatsApp clicks, and tab clicks (write-only for visitors tied to parent session, read strictly by verified admins)"
     }
   }
 }
