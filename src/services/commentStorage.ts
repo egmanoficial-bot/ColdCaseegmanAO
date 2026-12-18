@@ -15,7 +15,9 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
+import { caseStorage } from './caseStorage';
 import { CaseCommentRecord } from '../types/case';
+import { isRawFirestoreCaseLive } from '../utils/schedule';
 
 function toIsoString(val: unknown, fallback = new Date().toISOString()): string {
   if (val instanceof Timestamp) {
@@ -151,7 +153,13 @@ class CommentStorageService {
 
     try {
       const caseSnap = await getDoc(doc(db, 'cases', params.caseId));
-      if (!caseSnap.exists() || caseSnap.data()?.status !== 'PUBLICADO') {
+      if (
+        !caseSnap.exists() ||
+        !isRawFirestoreCaseLive(
+          caseSnap.data() as Record<string, unknown>,
+          caseStorage.getApproxServerNowMs()
+        )
+      ) {
         return {
           success: false,
           error: 'Este caso ainda não se encontra publicado no Firestore para comentários.'

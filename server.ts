@@ -726,9 +726,14 @@ async function startServer() {
     res.json({ deleted: false });
   });
 
-  // Health check endpoint for free Node hosting (Render, Railway, Cloud Run, UptimeRobot)
+  // Health check and server clock sync endpoint for scheduled publication accuracy
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
+  });
+
+  app.get('/api/time', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ nowMs: Date.now(), iso: new Date().toISOString() });
   });
 
   if (!IS_PROD) {

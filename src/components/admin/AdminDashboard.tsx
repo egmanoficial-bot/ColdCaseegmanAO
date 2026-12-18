@@ -21,6 +21,13 @@ import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, getCaseVictims } from '../../utils/caseStyles';
 import { isFreeCasePrice } from '../../utils/currency';
 import {
+  combineLocalDateAndTimeToIso,
+  formatScheduledCountdownPt,
+  formatScheduledDateTimePt,
+  getTodayLocalDateStr,
+  splitIsoToLocalDateAndTime
+} from '../../utils/schedule';
+import {
   FolderPlus,
   Eye,
   Edit3,
@@ -37,7 +44,10 @@ import {
   ShieldAlert,
   ChevronDown,
   Users,
-  BarChart3
+  BarChart3,
+  CalendarClock,
+  Clock,
+  X
 } from 'lucide-react';
 
 const ADMIN_BANNER_BG_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
@@ -69,6 +79,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [scheduleModalCase, setScheduleModalCase] = useState<ColdCaseItem | null>(null);
+  const [scheduleDate, setScheduleDate] = useState<string>('');
+  const [scheduleTime, setScheduleTime] = useState<string>('18:00');
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [purchases, setPurchases] = useState<PurchaseRecord[]>(() => purchaseStorage.getPurchases());
   const [purchasePermissionError, setPurchasePermissionError] = useState<string | null>(() =>
     purchaseStorage.getPermissionError()
@@ -117,6 +132,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return {
       total: cases.length,
       published: cases.filter((c) => c.status === 'PUBLICADO').length,
+      scheduled: cases.filter((c) => c.status === 'AGENDADO').length,
       review: cases.filter((c) => c.status === 'EM_REVISAO').length,
       draft: cases.filter((c) => c.status === 'RASCUNHO').length,
       archived: cases.filter((c) => c.status === 'ARQUIVADO').length
@@ -159,7 +175,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return map;
   }, [cases]);
 
+  const openScheduleModal = (caseItem: ColdCaseItem) => {
+    const split = splitIsoToLocalDateAndTime(caseItem.scheduledAt);
+    setScheduleDate(split.date);
+    setScheduleTime(split.time);
+    setScheduleError(null);
+    setScheduleModalCase(caseItem);
+  };
+
+  const handleConfirmQuickSchedule = async () => {
+    if (!scheduleModalCase) return;
+    const iso = combineLocalDateAndTimeToIso(scheduleDate, scheduleTime);
+    if (!iso) {
+      setScheduleError('Seleccione um dia e uma hora válidos.');
+      return;
+    }
+    if (Date.parse(iso) <= Date.now()) {
+      setScheduleError('Escolha uma data e hora no futuro para o lançamento automático.');
+      return;
+    }
+    setIsSavingSchedule(true);
+    setScheduleError(null);
+    try {
+      await caseStorage.setCaseStatus(scheduleModalCase.id, 'AGENDADO', iso);
+      onCasesUpdated();
+      onNotify?.(
+        `Caso "${scheduleModalCase.title}" agendado para lançamento automático em ${formatScheduledDateTimePt(iso)}.`
+      );
+      setScheduleModalCase(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao guardar o agendamento.';
+      setScheduleError(msg);
+    } finally {
+      setIsSavingSchedule(false);
+    }
+  };
+
   const handleStatusChange = async (id: string, newStatus: PublicationStatus) => {
+    if (newStatus === 'AGENDADO') {
+      const target = cases.find((c) => c.id === id);
+      if (target) {
+        openScheduleModal(target);
+      }
+      return;
+    }
     await caseStorage.setCaseStatus(id, newStatus);
     onCasesUpdated();
   };
@@ -265,7 +324,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 pt-8 space-y-8">
         {/* 2. INDICADORES (METRICS CARDS) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between">
             <div className="text-[11px] font-mono text-stone-400 uppercase tracking-wider">
               Total de Casos
@@ -284,6 +343,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {metrics.published}
             </div>
             <div className="text-[10px] font-mono text-emerald-500/80 mt-1">Visíveis no catálogo</div>
+          </div>
+
+          <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between">
+            <div className="text-[11px] font-mono text-sky-400 uppercase tracking-wider">
+              Agendados
+            </div>
+            <div className="text-2xl sm:text-3xl font-cinzel font-bold text-sky-300 mt-2 tabular-nums">
+              {metrics.scheduled}
+            </div>
+            <div className="text-[10px] font-mono text-sky-400/80 mt-1">Lançamento programado</div>
           </div>
 
           <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between">
@@ -306,7 +375,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="text-[10px] font-mono text-stone-500 mt-1">Em preparação</div>
           </div>
 
-          <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between col-span-2 sm:col-span-1">
+          <div className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 flex flex-col justify-between">
             <div className="text-[11px] font-mono text-stone-500 uppercase tracking-wider">
               Arquivados
             </div>
@@ -444,7 +513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-                {(['TODOS', 'PUBLICADO', 'EM_REVISAO', 'RASCUNHO', 'ARQUIVADO'] as const).map((st) => (
+                {(['TODOS', 'PUBLICADO', 'AGENDADO', 'EM_REVISAO', 'RASCUNHO', 'ARQUIVADO'] as const).map((st) => (
                   <button
                     key={st}
                     onClick={() => setSelectedStatusFilter(st)}
@@ -459,6 +528,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ? 'Todos os Casos'
                       : st === 'PUBLICADO'
                       ? 'Publicados'
+                      : st === 'AGENDADO'
+                      ? 'Agendados'
                       : st === 'EM_REVISAO'
                       ? 'Em Revisão'
                       : st === 'RASCUNHO'
@@ -620,6 +691,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     </span>
                                   </span>
                                 </div>
+
+                                {c.status === 'AGENDADO' && (
+                                  <div className="flex flex-wrap items-center gap-2 rounded-md bg-sky-950/45 px-2.5 py-1 border border-sky-700/70 text-sky-200 tabular-nums">
+                                    <CalendarClock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                    <span>
+                                      Lançamento:{' '}
+                                      <strong className="text-white">
+                                        {formatScheduledDateTimePt(c.scheduledAt)}
+                                      </strong>{' '}
+                                      · <span className="text-sky-300">{formatScheduledCountdownPt(c.scheduledAt)}</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openScheduleModal(c)}
+                                      className="ml-1 text-[10px] font-bold uppercase tracking-wider text-sky-300 hover:text-white underline cursor-pointer"
+                                    >
+                                      Alterar data
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -634,6 +725,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 className={`appearance-none text-xs font-mono font-bold pl-3 pr-8 py-2 rounded-lg border focus:outline-none transition-colors cursor-pointer ${
                                   c.status === 'PUBLICADO'
                                     ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700'
+                                    : c.status === 'AGENDADO'
+                                    ? 'bg-sky-950/60 text-sky-300 border-sky-700'
                                     : c.status === 'EM_REVISAO'
                                     ? 'bg-amber-950/60 text-amber-300 border-amber-700'
                                     : c.status === 'RASCUNHO'
@@ -646,6 +739,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </option>
                                 <option value="EM_REVISAO" className="bg-[#0A0A0C] text-amber-400">
                                   EM REVISÃO
+                                </option>
+                                <option value="AGENDADO" className="bg-[#0A0A0C] text-sky-400">
+                                  AGENDADO
                                 </option>
                                 <option value="PUBLICADO" className="bg-[#0A0A0C] text-emerald-400">
                                   PUBLICADO
@@ -738,6 +834,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal Rápido de Agendamento */}
+      {scheduleModalCase && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-xl bg-[#111216] border border-sky-700/70 overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
+            <div className="px-6 py-4 border-b border-stone-800 bg-[#0A0A0E] flex items-center justify-between gap-4">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-mono text-sky-400 font-bold uppercase tracking-wider">
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>Agendar Lançamento Automático</span>
+                </div>
+                <h3 className="text-base font-cinzel font-bold text-[#F2EFE9] truncate">
+                  {scheduleModalCase.caseNumber} · {scheduleModalCase.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScheduleModalCase(null)}
+                aria-label="Fechar janela de agendamento"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <p className="text-xs font-mono text-stone-400 leading-relaxed">
+                O caso permanecerá oculto para os visitantes até ao dia e hora exactos definidos abaixo, sendo lançado automaticamente no catálogo assim que o horário chegar.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
+                    Dia do Lançamento
+                  </label>
+                  <input
+                    type="date"
+                    value={scheduleDate}
+                    min={getTodayLocalDateStr()}
+                    onChange={(e) => {
+                      setScheduleDate(e.target.value);
+                      setScheduleError(null);
+                    }}
+                    className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-sky-500 [color-scheme:dark] tabular-nums"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
+                    Hora Exacta
+                  </label>
+                  <input
+                    type="time"
+                    value={scheduleTime}
+                    onChange={(e) => {
+                      setScheduleTime(e.target.value);
+                      setScheduleError(null);
+                    }}
+                    className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-sky-500 [color-scheme:dark] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const previewIso = combineLocalDateAndTimeToIso(scheduleDate, scheduleTime);
+                if (!previewIso) return null;
+                const isFuture = Date.parse(previewIso) > Date.now();
+                return (
+                  <div className="rounded-lg bg-[#0A0A0E] border border-stone-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                    <span className="flex items-center gap-2 text-sky-300">
+                      <Clock className="w-3.5 h-3.5 text-sky-400" />
+                      <strong>{formatScheduledDateTimePt(previewIso)}</strong>
+                    </span>
+                    <span className={isFuture ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>
+                      {isFuture
+                        ? formatScheduledCountdownPt(previewIso)
+                        : 'Escolha uma hora futura'}
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {scheduleError && (
+                <div className="rounded-lg bg-red-950/60 border border-red-800 px-3.5 py-2.5 text-xs font-mono text-red-200">
+                  {scheduleError}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-stone-800 bg-[#0A0A0E] flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setScheduleModalCase(null)}
+                disabled={isSavingSchedule}
+                className="px-4 py-2 rounded-lg bg-[#17181E] hover:bg-stone-800 border border-stone-700 text-xs font-mono text-stone-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmQuickSchedule}
+                disabled={isSavingSchedule}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider cursor-pointer"
+              >
+                <CalendarClock className="w-4 h-4" />
+                <span>{isSavingSchedule ? 'A agendar...' : 'Confirmar Agendamento'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

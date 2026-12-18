@@ -1,11 +1,12 @@
 import React from 'react';
 import { ColdCaseItem } from '../../types/case';
-import { X, Eye, ShieldAlert, MessageSquare, MapPin, Calendar, Users } from 'lucide-react';
+import { X, Eye, ShieldAlert, MessageSquare, MapPin, Calendar, Users, CalendarClock } from 'lucide-react';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../../utils/caseStyles';
 import { formatPriceParts, isFreeCasePrice } from '../../utils/currency';
+import { formatScheduledDateTimePt } from '../../utils/schedule';
 import { FreeCaseBadge } from '../CurrencyControls';
 
 interface LivePreviewModalProps {
@@ -32,10 +33,16 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/90 backdrop-blur-sm">
       <div className="relative w-full max-w-5xl bg-[#0A0A0C] border border-amber-700/70 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Top Preview Banner */}
-        <div className="bg-amber-950/50 border-b border-amber-800/70 px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-mono text-amber-300 font-bold">
+        <div className="bg-amber-950/50 border-b border-amber-800/70 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-amber-300 font-bold">
             <Eye className="w-4 h-4 text-amber-400" />
             <span>MODO DE PRÉ-VISUALIZAÇÃO · COMO OS CLIENTES VERÃO ESTE CASO</span>
+            {caseItem.status === 'AGENDADO' && caseItem.scheduledAt && (
+              <span className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-0.5 rounded bg-sky-950/80 border border-sky-700/70 text-sky-300 text-[11px] tabular-nums">
+                <CalendarClock className="w-3.5 h-3.5 text-sky-400" />
+                Agendado para {formatScheduledDateTimePt(caseItem.scheduledAt)}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-3">
@@ -45,7 +52,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
                 type="button"
                 className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white font-mono text-xs font-bold cursor-pointer"
               >
-                Aprovar & Publicar
+                {caseItem.status === 'AGENDADO' ? 'Publicar Agora' : 'Aprovar & Publicar'}
               </button>
             )}
 

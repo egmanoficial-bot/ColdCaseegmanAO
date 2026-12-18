@@ -21,6 +21,7 @@ import {
   AnalyticsSessionRecord
 } from '../types/analytics';
 import { authService } from './authService';
+import { isCasePubliclyVisible } from '../utils/schedule';
 
 const VISITOR_STORAGE_KEY = 'coldcase_anon_vid_v1';
 const SESSION_STORAGE_KEY = 'coldcase_anon_sid_v1';
@@ -510,7 +511,7 @@ class AnalyticsService {
 
   public trackCaseOpen(caseItem: ColdCaseItem): void {
     if (typeof window === 'undefined' || this.activeSection === 'admin') return;
-    if (!caseItem?.id || caseItem.status !== 'PUBLICADO') return;
+    if (!caseItem?.id || !isCasePubliclyVisible(caseItem)) return;
 
     const meta = this.ensureIdentity('case-detail');
     if (!meta) return;

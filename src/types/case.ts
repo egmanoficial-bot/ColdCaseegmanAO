@@ -1,4 +1,4 @@
-export type PublicationStatus = 'RASCUNHO' | 'EM_REVISAO' | 'PUBLICADO' | 'ARQUIVADO';
+export type PublicationStatus = 'RASCUNHO' | 'EM_REVISAO' | 'AGENDADO' | 'PUBLICADO' | 'ARQUIVADO';
 
 export type CaseDifficulty = 'Fácil' | 'Intermédio' | 'Normal' | 'Difícil' | 'Extremo' | 'Pericial';
 
@@ -68,6 +68,7 @@ export interface ColdCaseItem {
   subtitle: string;
   category: CaseCategory;
   status: PublicationStatus;
+  scheduledAt?: string | null;
   featured: boolean;
   coverImage: string;
   

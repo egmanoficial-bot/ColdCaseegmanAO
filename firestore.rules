@@ -70,6 +70,14 @@ service cloud.firestore {
         && p.pdfFileSize is string && p.pdfFileSize.size() <= 60;
     }
 
+    function isCaseLiveData(caseData) {
+      return caseData.status == 'PUBLICADO'
+        || (caseData.status == 'AGENDADO'
+          && ('publicFrom' in caseData)
+          && caseData.publicFrom is timestamp
+          && caseData.publicFrom <= request.time);
+    }
+
     function isValidCase(data, caseId) {
       return data.keys().hasAll([
           'id', 'caseNumber', 'title', 'subtitle', 'category', 'status', 'featured',
@@ -79,7 +87,8 @@ service cloud.firestore {
           'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'caseNumber', 'title', 'subtitle', 'category', 'status', 'featured',
+          'id', 'caseNumber', 'title', 'subtitle', 'category', 'status',
+          'scheduledAt', 'publicFrom', 'featured',
           'coverImage', 'victim', 'victims', 'countryRegion', 'location', 'crimeDate',
           'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
           'playerCount', 'minPlayers', 'maxPlayers', 'priceKz', 'evidenceImages',
@@ -103,7 +112,16 @@ service cloud.firestore {
           'Sobrenatural & Paranormal',
           'Outros Crimes & Investigações Especiais'
         ]
-        && data.status in ['RASCUNHO', 'EM_REVISAO', 'PUBLICADO', 'ARQUIVADO']
+        && data.status in ['RASCUNHO', 'EM_REVISAO', 'AGENDADO', 'PUBLICADO', 'ARQUIVADO']
+        && (
+          (data.status == 'AGENDADO'
+            && ('scheduledAt' in data) && data.scheduledAt is timestamp
+            && ('publicFrom' in data) && data.publicFrom is timestamp
+            && data.publicFrom == data.scheduledAt)
+          || (data.status != 'AGENDADO'
+            && (!('scheduledAt' in data) || data.scheduledAt == null)
+            && (!('publicFrom' in data) || data.publicFrom == null))
+        )
         && data.featured is bool
         && data.coverImage is string && data.coverImage.size() <= 1000
         && isValidVictim(data.victim)
@@ -404,10 +422,12 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Catalog Cases: Public visitors can read ONLY PUBLICADO cases; verified admins manage all states
+    // Catalog Cases: Public visitors can read PUBLICADO cases and AGENDADO cases past scheduledAt; verified admins manage all states
     match /cases/{caseId} {
-      allow get: if isValidId(caseId) && (resource.data.status == 'PUBLICADO' || isAdmin());
-      allow list: if resource.data.status == 'PUBLICADO' || isAdmin();
+      allow get: if isValidId(caseId) && (isAdmin() || isCaseLiveData(resource.data));
+      allow list: if isAdmin()
+        || resource.data.status == 'PUBLICADO'
+        || ('publicFrom' in resource.data && resource.data.publicFrom is timestamp && resource.data.publicFrom <= request.time);
       allow create: if isAdmin() && isValidId(caseId) && isValidCase(incoming(), caseId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -574,7 +594,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && !exists(/databases/$(database)/documents/ratings/$(ratingId))
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
-        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO'
+        && isCaseLiveData(get(/databases/$(database)/documents/cases/$(incoming().caseId)).data)
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle
         && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(incoming().caseId))
@@ -593,7 +613,7 @@ service cloud.firestore {
           'rating', 'authorName', 'caseNumber', 'caseTitle', 'updatedAt'
         ])
         && exists(/databases/$(database)/documents/cases/$(existing().caseId))
-        && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.status == 'PUBLICADO'
+        && isCaseLiveData(get(/databases/$(database)/documents/cases/$(existing().caseId)).data)
         && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.caseNumber == incoming().caseNumber
         && get(/databases/$(database)/documents/cases/$(existing().caseId)).data.title == incoming().caseTitle
         && existsAfter(/databases/$(database)/documents/caseRatingSummaries/$(existing().caseId))
@@ -612,7 +632,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && !exists(/databases/$(database)/documents/comments/$(commentId))
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
-        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO'
+        && isCaseLiveData(get(/databases/$(database)/documents/cases/$(incoming().caseId)).data)
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle;
       allow update: if false;
@@ -672,7 +692,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId))
         && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.visitorId == incoming().visitorId
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
-        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.status == 'PUBLICADO';
+        && isCaseLiveData(get(/databases/$(database)/documents/cases/$(incoming().caseId)).data);
       allow update: if isValidId(visitId)
         && visitId.size() >= 14 && visitId.size() <= 128
         && isValidAnalyticsCaseVisit(incoming(), visitId)

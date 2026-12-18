@@ -35,6 +35,8 @@ import {
   ChevronDown,
   ChevronUp,
   Calendar,
+  CalendarClock,
+  Clock,
   MapPin,
   Sparkles
 } from 'lucide-react';
@@ -47,6 +49,13 @@ import {
   parsePlayerRange
 } from '../../utils/caseStyles';
 import { formatPriceParts, isFreeCasePrice } from '../../utils/currency';
+import {
+  combineLocalDateAndTimeToIso,
+  formatScheduledCountdownPt,
+  formatScheduledDateTimePt,
+  getTodayLocalDateStr,
+  splitIsoToLocalDateAndTime
+} from '../../utils/schedule';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 
 function createVictimClientId(): string {
@@ -239,6 +248,9 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [coverUrlInput, setCoverUrlInput] = useState('');
 
   const [status, setStatus] = useState<PublicationStatus>(caseItemToEdit?.status || 'RASCUNHO');
+  const initialSchedule = splitIsoToLocalDateAndTime(caseItemToEdit?.scheduledAt);
+  const [scheduleDate, setScheduleDate] = useState<string>(initialSchedule.date);
+  const [scheduleTime, setScheduleTime] = useState<string>(initialSchedule.time);
   const [featured, setFeatured] = useState<boolean>(caseItemToEdit?.featured || false);
 
   const [isUploadingCover, setIsUploadingCover] = useState(false);
@@ -616,7 +628,32 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
     setEvidenceImages((prev) => prev.filter((img) => img.id !== id));
   };
 
-  const validateForm = (): boolean => {
+  const resolvedScheduledIso = combineLocalDateAndTimeToIso(scheduleDate, scheduleTime);
+
+  const applySchedulePreset = (preset: 'plus2h' | 'tomorrow18' | 'friday20' | 'nextWeek18') => {
+    const target = new Date();
+    if (preset === 'plus2h') {
+      target.setTime(target.getTime() + 2 * 60 * 60 * 1000);
+      target.setSeconds(0, 0);
+    } else if (preset === 'tomorrow18') {
+      target.setDate(target.getDate() + 1);
+      target.setHours(18, 0, 0, 0);
+    } else if (preset === 'friday20') {
+      const day = target.getDay();
+      const daysUntilFriday = (5 - day + 7) % 7 || 7;
+      target.setDate(target.getDate() + daysUntilFriday);
+      target.setHours(20, 0, 0, 0);
+    } else {
+      target.setDate(target.getDate() + 7);
+      target.setHours(18, 0, 0, 0);
+    }
+    const split = splitIsoToLocalDateAndTime(target.toISOString());
+    setScheduleDate(split.date);
+    setScheduleTime(split.time);
+    setFormError(null);
+  };
+
+  const validateForm = (targetStatus: PublicationStatus = status): boolean => {
     if (playersValidationError) {
       setFormError(playersValidationError);
       setActiveTab('info');
@@ -634,11 +671,27 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       setActiveTab('victims');
       return false;
     }
+    if (targetStatus === 'AGENDADO') {
+      if (!resolvedScheduledIso) {
+        setFormError('Indique um dia e uma hora válidos para agendar o lançamento automático.');
+        setActiveTab('review');
+        return false;
+      }
+      if (Date.parse(resolvedScheduledIso) <= Date.now()) {
+        setFormError(
+          'A data e hora de lançamento agendado têm de estar no futuro. Escolha um horário posterior ou publique agora.'
+        );
+        setActiveTab('review');
+        return false;
+      }
+    }
     setFormError(null);
     return true;
   };
 
-  const buildCurrentPayload = (): Omit<ColdCaseItem, 'id' | 'createdAt' | 'updatedAt'> & { clientCaseId?: string } => {
+  const buildCurrentPayload = (
+    targetStatus: PublicationStatus = status
+  ): Omit<ColdCaseItem, 'id' | 'createdAt' | 'updatedAt'> & { clientCaseId?: string } => {
     const cleanedVictims: VictimProfile[] = victims
       .filter((v) => v.name && v.name.trim())
       .map((v, idx) => ({
@@ -671,7 +724,8 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       title: title.trim() || 'Novo Inquérito Policial',
       subtitle: subtitle.trim() || 'Dossiê Completo de Investigação Criminal',
       category,
-      status,
+      status: targetStatus,
+      scheduledAt: targetStatus === 'AGENDADO' ? resolvedScheduledIso : null,
       featured,
       coverImage,
       victim: primaryVictimFallback,
@@ -713,18 +767,16 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   };
 
   const handleSaveWithStatus = (newStatus?: PublicationStatus) => {
-    if (!validateForm()) return;
-    const payload = buildCurrentPayload();
-    if (newStatus) {
-      payload.status = newStatus;
-    }
+    const targetStatus = newStatus ?? status;
+    if (!validateForm(targetStatus)) return;
+    const payload = buildCurrentPayload(targetStatus);
     onSave(payload, caseItemToEdit?.id);
     onClose();
   };
 
   const handlePreview = () => {
-    if (!validateForm()) return;
-    const payload = buildCurrentPayload();
+    if (!validateForm(status)) return;
+    const payload = buildCurrentPayload(status);
     const tempCase: ColdCaseItem = {
       ...payload,
       id: caseItemToEdit?.id || 'preview-temp-id',
@@ -2214,10 +2266,10 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
           {activeTab === 'review' && (
             <div className="space-y-6">
               <div className="text-xs font-mono text-stone-400 leading-relaxed bg-[#0A0A0C] p-4 border border-stone-800">
-                Seleccione o estado operacional deste inquérito. Fluxo: <strong className="text-stone-200">Preencher informações → Carregar imagens → Pré-visualizar → Rever → Publicar.</strong>
+                Seleccione o estado operacional deste inquérito. Pode publicar de imediato, guardar em rascunho ou <strong className="text-sky-300">agendar o dia e hora para lançamento automático</strong>.
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div
                   onClick={() => setStatus('RASCUNHO')}
                   className={`p-4 border cursor-pointer transition-colors ${
@@ -2253,6 +2305,26 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   </div>
                   <p className="text-xs text-stone-400 leading-relaxed">
                     A verificar informações, consistência dos laudos e a pré-visualização.
+                  </p>
+                </div>
+
+                <div
+                  onClick={() => setStatus('AGENDADO')}
+                  className={`p-4 border cursor-pointer transition-colors ${
+                    status === 'AGENDADO'
+                      ? 'border-sky-500 bg-sky-950/35'
+                      : 'border-stone-800 bg-[#0A0A0C] hover:border-sky-800/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-mono font-bold text-sky-300 uppercase flex items-center gap-1.5">
+                      <CalendarClock className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Agendado</span>
+                    </span>
+                    {status === 'AGENDADO' && <Check className="w-4 h-4 text-sky-400" />}
+                  </div>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Fica oculto ao público e é lançado automaticamente no dia e hora marcados.
                   </p>
                 </div>
 
@@ -2295,6 +2367,116 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 </div>
               </div>
 
+              {status === 'AGENDADO' && (
+                <div className="p-5 bg-[#0A0A0C] border border-sky-700/70 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-mono font-bold text-sky-300 uppercase flex items-center gap-2">
+                      <CalendarClock className="w-4 h-4 text-sky-400" />
+                      <span>Programar Dia e Hora de Lançamento Automático</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-stone-400">
+                      Fuso horário local do seu dispositivo
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
+                        Dia do Lançamento <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={scheduleDate}
+                        min={getTodayLocalDateStr()}
+                        onChange={(e) => {
+                          setScheduleDate(e.target.value);
+                          setFormError(null);
+                        }}
+                        className="w-full bg-[#111114] border border-stone-700 p-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-sky-500 [color-scheme:dark] tabular-nums"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono text-stone-300 block uppercase font-bold">
+                        Hora Exacta <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={scheduleTime}
+                        onChange={(e) => {
+                          setScheduleTime(e.target.value);
+                          setFormError(null);
+                        }}
+                        className="w-full bg-[#111114] border border-stone-700 p-2.5 text-xs font-mono text-[#F2EFE9] focus:outline-none focus:border-sky-500 [color-scheme:dark] tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-mono text-stone-400 mr-1">Atalhos:</span>
+                    <button
+                      type="button"
+                      onClick={() => applySchedulePreset('plus2h')}
+                      className="px-2.5 py-1 text-[11px] font-mono bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-stone-200 cursor-pointer"
+                    >
+                      Daqui a 2h
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySchedulePreset('tomorrow18')}
+                      className="px-2.5 py-1 text-[11px] font-mono bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-stone-200 cursor-pointer"
+                    >
+                      Amanhã · 18:00
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySchedulePreset('friday20')}
+                      className="px-2.5 py-1 text-[11px] font-mono bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-stone-200 cursor-pointer"
+                    >
+                      Próxima Sexta · 20:00
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySchedulePreset('nextWeek18')}
+                      className="px-2.5 py-1 text-[11px] font-mono bg-[#16161B] hover:bg-stone-800 border border-stone-700 text-stone-200 cursor-pointer"
+                    >
+                      +7 Dias · 18:00
+                    </button>
+                  </div>
+
+                  <div className="pt-2 border-t border-stone-800/90 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                    {resolvedScheduledIso ? (
+                      <>
+                        <span className="text-sky-300 flex items-center gap-2">
+                          <Clock className="w-3.5 h-3.5 text-sky-400" />
+                          <span>
+                            Publicação automática em:{' '}
+                            <strong className="text-white">
+                              {formatScheduledDateTimePt(resolvedScheduledIso)}
+                            </strong>
+                          </span>
+                        </span>
+                        <span
+                          className={
+                            Date.parse(resolvedScheduledIso) > Date.now()
+                              ? 'text-emerald-400 font-bold'
+                              : 'text-red-400 font-bold'
+                          }
+                        >
+                          {Date.parse(resolvedScheduledIso) > Date.now()
+                            ? formatScheduledCountdownPt(resolvedScheduledIso)
+                            : 'Horário já passou — escolha uma data futura'}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-amber-300">
+                        Seleccione o dia e a hora para activar o lançamento automático.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex items-center justify-between">
                 <div>
                   <div className="text-xs font-mono text-[#F2EFE9] font-bold">Incluir nos Destaques da Página Inicial (até 3)</div>
@@ -2314,6 +2496,15 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{formattedCaseNumber} · {title || 'Sem título'} ({countryRegion || 'Internacional'})</span>
                 </div>
+                {status === 'AGENDADO' && resolvedScheduledIso && (
+                  <div className="flex items-center gap-2 text-sky-300 tabular-nums">
+                    <CalendarClock className="w-4 h-4 text-sky-400" />
+                    <span>
+                      Agendamento automático: {formatScheduledDateTimePt(resolvedScheduledIso)} (
+                      {formatScheduledCountdownPt(resolvedScheduledIso)})
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center gap-2 text-emerald-400 tabular-nums">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
@@ -2360,11 +2551,19 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
 
         {/* Modal Bottom Actions */}
         <div className="px-6 py-4 border-t border-stone-800 bg-[#0A0A0C] flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-xs font-mono text-stone-400">
-            Estado Seleccionado: <strong className="text-[#F2EFE9]">{status}</strong>
+          <div className="text-xs font-mono text-stone-400 tabular-nums">
+            Estado Seleccionado:{' '}
+            <strong className={status === 'AGENDADO' ? 'text-sky-300' : 'text-[#F2EFE9]'}>
+              {status}
+            </strong>
+            {status === 'AGENDADO' && resolvedScheduledIso && (
+              <span className="text-sky-400 ml-2">
+                ({formatScheduledDateTimePt(resolvedScheduledIso)})
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
             <button
               onClick={handlePreview}
               type="button"
@@ -2374,25 +2573,51 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
               <span>Pré-visualização</span>
             </button>
 
-            <button
-              onClick={() => handleSaveWithStatus(status === 'RASCUNHO' ? 'EM_REVISAO' : status)}
-              type="button"
-              disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 bg-[#16161B] hover:bg-stone-800 disabled:opacity-50 text-[#F2EFE9] text-xs font-mono font-bold transition-colors cursor-pointer border border-stone-600"
-            >
-              <Save className="w-4 h-4 text-stone-400" />
-              <span>Guardar</span>
-            </button>
+            {status === 'AGENDADO' ? (
+              <>
+                <button
+                  onClick={() => handleSaveWithStatus('PUBLICADO')}
+                  type="button"
+                  disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#16161B] hover:bg-stone-800 disabled:opacity-50 text-emerald-300 text-xs font-mono font-bold transition-colors cursor-pointer border border-emerald-800/70"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Publicar Agora</span>
+                </button>
 
-            <button
-              onClick={() => handleSaveWithStatus('PUBLICADO')}
-              type="button"
-              disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-red-700 hover:bg-red-600 active:bg-red-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              <Check className="w-4 h-4" />
-              <span>Publicar Caso</span>
-            </button>
+                <button
+                  onClick={() => handleSaveWithStatus('AGENDADO')}
+                  type="button"
+                  disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-sky-700 hover:bg-sky-600 active:bg-sky-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  <CalendarClock className="w-4 h-4" />
+                  <span>Confirmar Agendamento</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => handleSaveWithStatus(status === 'RASCUNHO' ? 'EM_REVISAO' : status)}
+                  type="button"
+                  disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 bg-[#16161B] hover:bg-stone-800 disabled:opacity-50 text-[#F2EFE9] text-xs font-mono font-bold transition-colors cursor-pointer border border-stone-600"
+                >
+                  <Save className="w-4 h-4 text-stone-400" />
+                  <span>Guardar</span>
+                </button>
+
+                <button
+                  onClick={() => handleSaveWithStatus('PUBLICADO')}
+                  type="button"
+                  disabled={isUploadingCover || Boolean(uploadingVictimId) || isUploadingPhoto}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-red-700 hover:bg-red-600 active:bg-red-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Publicar Caso</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

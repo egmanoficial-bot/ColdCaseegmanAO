@@ -14,6 +14,7 @@ import { ColdCaseItem, AdminUser, VisitorGoogleUser } from './types/case';
 import { Lock, CheckCircle2, ShieldAlert, Loader2, ShieldCheck } from 'lucide-react';
 import { CurrencyProvider } from './context/CurrencyContext';
 import { isFreeCasePrice } from './utils/currency';
+import { formatScheduledDateTimePt } from './utils/schedule';
 import { analyticsService } from './services/analyticsService';
 
 declare global {
@@ -233,10 +234,26 @@ export default function App() {
     try {
       if (id) {
         await caseStorage.updateCase(id, caseData);
-        showToast(`Caso "${caseData.title}" atualizado com sucesso.`);
+        if (caseData.status === 'AGENDADO' && caseData.scheduledAt) {
+          showToast(
+            `Caso "${caseData.title}" agendado para lançamento automático em ${formatScheduledDateTimePt(
+              caseData.scheduledAt
+            )}.`
+          );
+        } else {
+          showToast(`Caso "${caseData.title}" atualizado com sucesso.`);
+        }
       } else {
         await caseStorage.createCase(caseData);
-        showToast(`Novo caso "${caseData.title}" registado na plataforma.`);
+        if (caseData.status === 'AGENDADO' && caseData.scheduledAt) {
+          showToast(
+            `Novo caso "${caseData.title}" agendado para ${formatScheduledDateTimePt(
+              caseData.scheduledAt
+            )}.`
+          );
+        } else {
+          showToast(`Novo caso "${caseData.title}" registado na plataforma.`);
+        }
       }
       reloadCases();
     } catch (e: any) {
@@ -445,7 +462,11 @@ export default function App() {
             setCaseToPreview(null);
           }}
           caseItem={caseToPreview}
-          onPublishDirectly={caseToPreview.status !== 'PUBLICADO' ? handlePublishDirectly : undefined}
+          onPublishDirectly={
+            caseToPreview.id !== 'preview-temp-id' && caseToPreview.status !== 'PUBLICADO'
+              ? handlePublishDirectly
+              : undefined
+          }
         />
       )}
     </div>

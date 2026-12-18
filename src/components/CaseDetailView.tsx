@@ -28,6 +28,7 @@ import { CaseCommentsSection } from './CaseCommentsSection';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { SafeImage } from './SafeImage';
 import { CaseFolderCard } from './CaseFolderCard';
+import { isCasePubliclyVisible } from '../utils/schedule';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
 import { useCurrency } from '../context/CurrencyContext';
@@ -64,7 +65,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const currentMark = marks[caseItem.id] || null;
 
   const relatedCases = useMemo(() => {
-    const others = allCases.filter((c) => c.id !== caseItem.id && c.status === 'PUBLICADO');
+    const others = allCases.filter((c) => c.id !== caseItem.id && isCasePubliclyVisible(c));
     if (others.length === 0) return [];
     return [...others]
       .sort((a, b) => {

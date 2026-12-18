@@ -22,6 +22,7 @@ import {
   Gauge
 } from 'lucide-react';
 import { useVisitorMarks } from '../services/visitorProgress';
+import { isCasePubliclyVisible } from '../utils/schedule';
 import {
   ARCHIVE_VIEW_MODES,
   ArchiveViewMode,
@@ -304,7 +305,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   };
 
   const publishedCases = useMemo(() => {
-    return cases.filter((c) => c.status === 'PUBLICADO');
+    return cases.filter((c) => isCasePubliclyVisible(c));
   }, [cases]);
 
   const freeCasesCount = useMemo(

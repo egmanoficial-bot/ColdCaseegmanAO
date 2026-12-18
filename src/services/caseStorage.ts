@@ -23,6 +23,7 @@ import {
   normalizeCaseCategory,
   parsePlayerRange
 } from '../utils/caseStyles';
+import { isCasePubliclyVisible, isRawFirestoreCaseLive } from '../utils/schedule';
 
 interface RatingSummaryMap {
   [caseId: string]: {
@@ -130,6 +131,8 @@ function extractNormalizedVictims(data: {
 
 class CaseStorageService {
   private publicCases: ColdCaseItem[] = [];
+  private publishedStatusCases: ColdCaseItem[] = [];
+  private dueScheduledCases: ColdCaseItem[] = [];
   private adminCases: ColdCaseItem[] = [];
   private ratingsMap: RatingSummaryMap = {};
   private subscribers: (() => void)[] = [];
@@ -138,6 +141,10 @@ class CaseStorageService {
   private unsubAdminSnapshot: (() => void) | null = null;
   private unsubRatingSummarySnapshot: (() => void) | null = null;
   private hasMigratedLegacyCategories = false;
+  private serverClockOffsetMs = 0;
+  private hasSyncedServerClock = false;
+  private nextScheduledTimer: ReturnType<typeof setTimeout> | null = null;
+  private promotingScheduledIds = new Set<string>();
 
   constructor() {
     this.startPublicListener();
@@ -154,6 +161,70 @@ class CaseStorageService {
         this.cleanupAdminData();
       }
     });
+  }
+
+  private async syncServerClockOffset(): Promise<void> {
+    if (this.hasSyncedServerClock || typeof window === 'undefined') return;
+    try {
+      const startedAt = Date.now();
+      const resp = await fetch('/api/time', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { nowMs?: unknown };
+      const endedAt = Date.now();
+      if (typeof data.nowMs === 'number' && Number.isFinite(data.nowMs)) {
+        const midpointLocal = startedAt + Math.round((endedAt - startedAt) / 2);
+        this.serverClockOffsetMs = data.nowMs - midpointLocal;
+        this.hasSyncedServerClock = true;
+      }
+    } catch {
+      // Fallback to local clock offset 0
+    }
+  }
+
+  public getApproxServerNowMs(): number {
+    return Date.now() + this.serverClockOffsetMs;
+  }
+
+  private rebuildPublicCases(): void {
+    const nowMs = this.getApproxServerNowMs();
+    const merged = new Map<string, ColdCaseItem>();
+    for (const c of this.publishedStatusCases) {
+      merged.set(c.id, c);
+    }
+    for (const c of this.dueScheduledCases) {
+      if (isCasePubliclyVisible(c, nowMs) && !merged.has(c.id)) {
+        merged.set(c.id, c);
+      }
+    }
+    const list = Array.from(merged.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    this.publicCases = this.applyRatingsToCaseList(list);
+    this.notifySubscribers();
+  }
+
+  private async fetchDueScheduledCases(): Promise<void> {
+    try {
+      await this.syncServerClockOffset();
+      // 5s safety margin ensures queryTimestamp <= Firestore request.time even with minor NTP drift
+      const safeNowMs = this.getApproxServerNowMs() - 5000;
+      const q = query(
+        collection(db, 'cases'),
+        where('publicFrom', '<=', Timestamp.fromMillis(safeNowMs))
+      );
+      const snap = await getDocs(q);
+      const exactNowMs = this.getApproxServerNowMs();
+      this.dueScheduledCases = snap.docs
+        .map((d) =>
+          this.stripConfidentialVault(
+            this.mapFirestoreDocToCase(d.id, d.data() as Record<string, unknown>)
+          )
+        )
+        .filter((item) => isCasePubliclyVisible(item, exactNowMs));
+      this.rebuildPublicCases();
+    } catch {
+      // Non-blocking fallback before updated Firestore rules are published
+    }
   }
 
   public stripConfidentialVault(item: ColdCaseItem): ColdCaseItem {
@@ -186,8 +257,14 @@ class CaseStorageService {
       .filter((img) => img.isVisible !== false)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
+    const effectiveStatus: PublicationStatus =
+      item.status === 'AGENDADO' && isCasePubliclyVisible(item, this.getApproxServerNowMs())
+        ? 'PUBLICADO'
+        : item.status;
+
     return {
       ...item,
+      status: effectiveStatus,
       evidenceImages: visibleEvidence,
       vault: strippedVault
     };
@@ -215,6 +292,11 @@ class CaseStorageService {
       data.pdfSummary && typeof data.pdfSummary === 'object' ? data.pdfSummary : {}
     ) as Record<string, unknown>;
     const rawRating = this.ratingsMap[id];
+    const parsedStatus = (data.status as PublicationStatus) || 'RASCUNHO';
+    const rawScheduledAt =
+      parsedStatus === 'AGENDADO' && data.scheduledAt
+        ? toIsoString(data.scheduledAt, '')
+        : '';
 
     const base: ColdCaseItem = {
       id,
@@ -222,7 +304,8 @@ class CaseStorageService {
       title: String(data.title || 'Sem Título'),
       subtitle: String(data.subtitle || ''),
       category: normalizeCaseCategory(data.category),
-      status: (data.status as PublicationStatus) || 'RASCUNHO',
+      status: parsedStatus,
+      scheduledAt: rawScheduledAt || null,
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
       victim: primaryVictim,
@@ -333,28 +416,97 @@ class CaseStorageService {
     if (this.unsubPublicSnapshot) {
       this.unsubPublicSnapshot();
     }
+    void this.fetchDueScheduledCases();
     const q = query(collection(db, 'cases'), where('status', '==', 'PUBLICADO'));
     this.unsubPublicSnapshot = onSnapshot(
       q,
       (snapshot) => {
         if (snapshot.empty) {
-          this.publicCases = [];
+          this.publishedStatusCases = [];
         } else {
-          const loaded = snapshot.docs
+          this.publishedStatusCases = snapshot.docs
             .map((d) =>
               this.stripConfidentialVault(
                 this.mapFirestoreDocToCase(d.id, d.data() as Record<string, unknown>)
               )
             )
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-          this.publicCases = this.applyRatingsToCaseList(loaded);
         }
-        this.notifySubscribers();
+        this.rebuildPublicCases();
       },
       (error) => {
         console.warn('Erro ao sincronizar catálogo público no Firestore:', error);
       }
     );
+  }
+
+  private scheduleNextAdminPromotion(loadedCases: ColdCaseItem[]): void {
+    if (this.nextScheduledTimer) {
+      clearTimeout(this.nextScheduledTimer);
+      this.nextScheduledTimer = null;
+    }
+    if (!authService.isAuthenticated()) return;
+
+    const nowMs = this.getApproxServerNowMs();
+    let earliestFutureMs: number | null = null;
+    for (const c of loadedCases) {
+      if (c.status === 'AGENDADO' && c.scheduledAt) {
+        const ms = Date.parse(c.scheduledAt);
+        if (!Number.isNaN(ms) && ms > nowMs) {
+          if (earliestFutureMs === null || ms < earliestFutureMs) {
+            earliestFutureMs = ms;
+          }
+        }
+      }
+    }
+
+    if (earliestFutureMs !== null) {
+      const delayMs = earliestFutureMs - nowMs + 800;
+      if (delayMs <= 24 * 60 * 60 * 1000) {
+        this.nextScheduledTimer = setTimeout(() => {
+          void this.promoteDueScheduledCases();
+        }, Math.max(500, delayMs));
+      }
+    }
+  }
+
+  private async promoteDueScheduledCases(): Promise<void> {
+    if (!authService.isAuthenticated()) return;
+    await this.syncServerClockOffset();
+    const nowMs = this.getApproxServerNowMs();
+    const dueCases = this.adminCases.filter((c) => {
+      if (c.status !== 'AGENDADO' || !c.scheduledAt) return false;
+      if (this.promotingScheduledIds.has(c.id)) return false;
+      const ms = Date.parse(c.scheduledAt);
+      return !Number.isNaN(ms) && ms <= nowMs;
+    });
+
+    if (dueCases.length === 0) {
+      this.scheduleNextAdminPromotion(this.adminCases);
+      return;
+    }
+
+    try {
+      const batch = writeBatch(db);
+      for (const c of dueCases) {
+        this.promotingScheduledIds.add(c.id);
+        batch.update(doc(db, 'cases', c.id), {
+          status: 'PUBLICADO',
+          scheduledAt: null,
+          publicFrom: null,
+          category: normalizeCaseCategory(c.category),
+          difficulty: normalizeCaseDifficulty(c.difficulty),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+    } catch (err) {
+      console.warn('Aviso ao promover caso agendado:', err);
+    } finally {
+      for (const c of dueCases) {
+        this.promotingScheduledIds.delete(c.id);
+      }
+    }
   }
 
   private startAdminListener(): void {
@@ -374,6 +526,9 @@ class CaseStorageService {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         this.adminCases = this.applyRatingsToCaseList(loaded);
         this.notifySubscribers();
+
+        void this.promoteDueScheduledCases();
+        this.scheduleNextAdminPromotion(loaded);
 
         if (!this.hasMigratedLegacyCategories) {
           this.hasMigratedLegacyCategories = true;
@@ -419,18 +574,18 @@ class CaseStorageService {
 
   public async refreshPublicCases(): Promise<void> {
     await this.refreshRatings();
+    await this.fetchDueScheduledCases();
     try {
       const q = query(collection(db, 'cases'), where('status', '==', 'PUBLICADO'));
       const snap = await getDocs(q);
-      const loaded = snap.docs
+      this.publishedStatusCases = snap.docs
         .map((d) =>
           this.stripConfidentialVault(
             this.mapFirestoreDocToCase(d.id, d.data() as Record<string, unknown>)
           )
         )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      this.publicCases = this.applyRatingsToCaseList(loaded);
-      this.notifySubscribers();
+      this.rebuildPublicCases();
     } catch (err) {
       console.warn('Aviso ao atualizar casos públicos:', err);
     }
@@ -450,6 +605,8 @@ class CaseStorageService {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       this.adminCases = this.applyRatingsToCaseList(loaded);
       this.notifySubscribers();
+      void this.promoteDueScheduledCases();
+      this.scheduleNextAdminPromotion(loaded);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'cases');
     }
@@ -459,6 +616,10 @@ class CaseStorageService {
     if (this.unsubAdminSnapshot) {
       this.unsubAdminSnapshot();
       this.unsubAdminSnapshot = null;
+    }
+    if (this.nextScheduledTimer) {
+      clearTimeout(this.nextScheduledTimer);
+      this.nextScheduledTimer = null;
     }
     this.adminCases = [];
     this.notifySubscribers();
@@ -576,7 +737,13 @@ class CaseStorageService {
           tx.get(ratingRef)
         ]);
 
-        if (!caseSnap.exists() || caseSnap.data()?.status !== 'PUBLICADO') {
+        if (
+          !caseSnap.exists() ||
+          !isRawFirestoreCaseLive(
+            caseSnap.data() as Record<string, unknown>,
+            this.getApproxServerNowMs()
+          )
+        ) {
           throw new Error('CASE_UNAVAILABLE');
         }
 
@@ -780,6 +947,15 @@ class CaseStorageService {
       data.playerCount
     );
 
+    let scheduledTimestamp: Timestamp | null = null;
+    if (data.status === 'AGENDADO') {
+      const parsedDate = data.scheduledAt ? new Date(data.scheduledAt) : null;
+      if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+        throw new Error('Indique uma data e hora válidas para agendar o lançamento do caso.');
+      }
+      scheduledTimestamp = Timestamp.fromDate(parsedDate);
+    }
+
     return {
       id: caseId,
       caseNumber: String(data.caseNumber || 'CASO #0001').slice(0, 40),
@@ -787,6 +963,8 @@ class CaseStorageService {
       subtitle: String(data.subtitle || '').slice(0, 240),
       category: normalizeCaseCategory(data.category),
       status: data.status,
+      scheduledAt: scheduledTimestamp,
+      publicFrom: scheduledTimestamp,
       featured: Boolean(data.featured),
       coverImage: normalizeImageUrl(data.coverImage),
       victim: primaryVictim
@@ -959,14 +1137,29 @@ class CaseStorageService {
     }
   }
 
-  public async setCaseStatus(id: string, status: PublicationStatus): Promise<boolean> {
+  public async setCaseStatus(
+    id: string,
+    status: PublicationStatus,
+    scheduledAtIso?: string | null
+  ): Promise<boolean> {
     if (!authService.isAuthenticated()) return false;
     try {
+      let scheduledTimestamp: Timestamp | null = null;
+      if (status === 'AGENDADO') {
+        const parsedDate = scheduledAtIso ? new Date(scheduledAtIso) : null;
+        if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+          throw new Error('Defina uma data e hora válidas para agendar o lançamento.');
+        }
+        scheduledTimestamp = Timestamp.fromDate(parsedDate);
+      }
+
       const targetRef = doc(db, 'cases', id);
       const snap = await getDoc(targetRef);
       const rawData = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
       await updateDoc(targetRef, {
         status,
+        scheduledAt: scheduledTimestamp,
+        publicFrom: scheduledTimestamp,
         category: normalizeCaseCategory(rawData.category),
         difficulty: normalizeCaseDifficulty(rawData.difficulty),
         updatedAt: serverTimestamp()

@@ -30,7 +30,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
 }) => {
   const orderedCases = useMemo(() => {
     const rank = (status: string) =>
-      status === 'PUBLICADO' ? 0 : status === 'EM_REVISAO' ? 1 : status === 'RASCUNHO' ? 2 : 3;
+      status === 'PUBLICADO'
+        ? 0
+        : status === 'AGENDADO'
+        ? 1
+        : status === 'EM_REVISAO'
+        ? 2
+        : status === 'RASCUNHO'
+        ? 3
+        : 4;
     return [...cases].sort((a, b) => rank(a.status) - rank(b.status));
   }, [cases]);
 
