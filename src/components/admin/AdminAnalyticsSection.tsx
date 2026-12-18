@@ -41,8 +41,17 @@ interface AdminAnalyticsSectionProps {
   comments: CaseCommentRecord[];
 }
 
-type PeriodFilter = 'today' | '7d' | '30d' | 'year' | 'all' | `month:${string}` | `year:${string}`;
-type TimeGranularity = 'day' | 'month' | 'year';
+type PeriodFilter =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'year'
+  | 'all'
+  | `date:${string}`
+  | `month:${string}`
+  | `year:${string}`;
+type TimeGranularity = 'hour' | 'day' | 'month' | 'year';
 type CaseSortKey = 'views' | 'uniqueVisitors' | 'avgDuration' | 'whatsappClicks' | 'conversion';
 
 const SECTION_LABELS: Record<AnalyticsPageSection, string> = {
@@ -76,6 +85,21 @@ const TAB_LABELS: Record<AnalyticsCaseTabKey, string> = {
   instrucoes: 'Instruções'
 };
 
+const FULL_MONTH_NAMES = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro'
+];
+
 function formatDurationPt(totalSec: number): string {
   const sec = Math.max(0, Math.round(totalSec));
   if (sec < 60) return `${sec}s`;
@@ -96,7 +120,27 @@ function getLocalDateKeyOffset(daysAgo = 0): string {
   return `${y}-${m}-${day}`;
 }
 
+function getHourBucketKey(isoDate: string): string {
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return '00';
+  return String(d.getHours()).padStart(2, '0');
+}
+
+function formatDatePt(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-');
+  if (!y || !m || !d) return dateKey;
+  return `${d}/${m}/${y}`;
+}
+
+function formatMonthPt(monthKey: string): string {
+  const [y, m] = monthKey.split('-');
+  const idx = Number(m) - 1;
+  const name = FULL_MONTH_NAMES[idx] || m;
+  return `${name} de ${y}`;
+}
+
 function formatDateBucketLabel(key: string, granularity: TimeGranularity): string {
+  if (granularity === 'hour') return `${key}h`;
   if (granularity === 'year') return key;
   if (granularity === 'month') {
     const [y, m] = key.split('-');
@@ -111,63 +155,172 @@ function formatDateBucketLabel(key: string, granularity: TimeGranularity): strin
   return `${d}/${m}`;
 }
 
+function formatBucketTableTitle(key: string, granularity: TimeGranularity): string {
+  if (granularity === 'hour') return `${key}:00 – ${key}:59`;
+  if (granularity === 'day') return formatDatePt(key);
+  if (granularity === 'month') return formatMonthPt(key);
+  return `Ano ${key}`;
+}
+
 export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
   cases,
   purchases,
   ratings,
   comments
 }) => {
-  const [sessions, setSessions] = useState<AnalyticsSessionRecord[]>([]);
-  const [caseVisits, setCaseVisits] = useState<AnalyticsCaseVisitRecord[]>([]);
+  const [baseSessions, setBaseSessions] = useState<AnalyticsSessionRecord[]>([]);
+  const [baseCaseVisits, setBaseCaseVisits] = useState<AnalyticsCaseVisitRecord[]>([]);
+  const [scopedSessions, setScopedSessions] = useState<AnalyticsSessionRecord[] | null>(null);
+  const [scopedCaseVisits, setScopedCaseVisits] = useState<AnalyticsCaseVisitRecord[] | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  const [truncatedNotice, setTruncatedNotice] = useState(false);
+  const [baseTruncated, setBaseTruncated] = useState(false);
 
+  const initialToday = getLocalDateKeyOffset(0);
   const [period, setPeriod] = useState<PeriodFilter>('30d');
   const [granularity, setGranularity] = useState<TimeGranularity>('day');
+  const [calendarDate, setCalendarDate] = useState<string>(initialToday);
+  const [pickerYear, setPickerYear] = useState<string>(initialToday.slice(0, 4));
   const [caseSearch, setCaseSearch] = useState('');
   const [caseSortBy, setCaseSortBy] = useState<CaseSortKey>('views');
 
-  const loadAnalytics = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const result = await analyticsService.fetchAdminAnalytics();
-      setSessions(result.sessions);
-      setCaseVisits(result.caseVisits);
-      setPermissionError(result.permissionError);
-      setFetchedAt(result.fetchedAt);
-      setTruncatedNotice(result.truncatedSessions || result.truncatedCaseVisits);
-    } finally {
-      setIsLoading(false);
-    }
+  const getScopeFromPeriod = useCallback((p: PeriodFilter) => {
+    if (p === 'today') return { dateKey: getLocalDateKeyOffset(0) };
+    if (p === 'yesterday') return { dateKey: getLocalDateKeyOffset(1) };
+    if (p.startsWith('date:')) return { dateKey: p.slice('date:'.length) };
+    if (p.startsWith('month:')) return { monthKey: p.slice('month:'.length) };
+    if (p.startsWith('year:')) return { yearKey: p.slice('year:'.length) };
+    if (p === 'year') return { yearKey: getLocalDateKeyOffset(0).slice(0, 4) };
+    return undefined;
   }, []);
+
+  const loadAnalytics = useCallback(
+    async (explicitScope?: { dateKey?: string; monthKey?: string; yearKey?: string }) => {
+      setIsLoading(true);
+      try {
+        const result = await analyticsService.fetchAdminAnalytics(explicitScope);
+        if (explicitScope) {
+          setScopedSessions(result.sessions);
+          setScopedCaseVisits(result.caseVisits);
+        } else {
+          setBaseSessions(result.sessions);
+          setBaseCaseVisits(result.caseVisits);
+          setScopedSessions(null);
+          setScopedCaseVisits(null);
+          setBaseTruncated(result.truncatedSessions || result.truncatedCaseVisits);
+        }
+        setPermissionError(result.permissionError);
+        setFetchedAt(result.fetchedAt);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     void loadAnalytics();
   }, [loadAnalytics]);
 
-  const availableMonths = useMemo(() => {
-    const set = new Set<string>();
-    sessions.forEach((s) => {
-      if (s.monthKey) set.add(s.monthKey);
-    });
-    caseVisits.forEach((v) => {
-      if (v.monthKey) set.add(v.monthKey);
-    });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [sessions, caseVisits]);
+  const handleSelectPeriod = useCallback(
+    (nextPeriod: PeriodFilter) => {
+      setPeriod(nextPeriod);
+
+      if (
+        nextPeriod === 'today' ||
+        nextPeriod === 'yesterday' ||
+        nextPeriod.startsWith('date:')
+      ) {
+        setGranularity('hour');
+        if (nextPeriod === 'today') {
+          const t = getLocalDateKeyOffset(0);
+          setCalendarDate(t);
+          setPickerYear(t.slice(0, 4));
+        } else if (nextPeriod === 'yesterday') {
+          const yest = getLocalDateKeyOffset(1);
+          setCalendarDate(yest);
+          setPickerYear(yest.slice(0, 4));
+        } else {
+          const chosen = nextPeriod.slice('date:'.length);
+          setCalendarDate(chosen);
+          setPickerYear(chosen.slice(0, 4));
+        }
+      } else if (nextPeriod.startsWith('month:')) {
+        setPickerYear(nextPeriod.slice('month:'.length, 'month:'.length + 4));
+        if (granularity === 'hour' || granularity === 'year') {
+          setGranularity('day');
+        }
+      } else if (nextPeriod === 'year' || nextPeriod.startsWith('year:')) {
+        const yr =
+          nextPeriod === 'year'
+            ? getLocalDateKeyOffset(0).slice(0, 4)
+            : nextPeriod.slice('year:'.length);
+        setPickerYear(yr);
+        if (granularity === 'hour' || granularity === 'day') {
+          setGranularity('month');
+        }
+      } else if (granularity === 'hour') {
+        setGranularity('day');
+      }
+
+      const scope = getScopeFromPeriod(nextPeriod);
+      if (baseTruncated && scope) {
+        void loadAnalytics(scope);
+      } else {
+        setScopedSessions(null);
+        setScopedCaseVisits(null);
+      }
+    },
+    [baseTruncated, getScopeFromPeriod, granularity, loadAnalytics]
+  );
+
+  const sessions = scopedSessions ?? baseSessions;
+  const caseVisits = scopedCaseVisits ?? baseCaseVisits;
 
   const availableYears = useMemo(() => {
+    const currentYr = new Date().getFullYear();
     const set = new Set<string>();
-    sessions.forEach((s) => {
+    for (let y = currentYr - 1; y <= currentYr + 5; y += 1) {
+      set.add(String(y));
+    }
+    if (pickerYear) set.add(pickerYear);
+    baseSessions.forEach((s) => {
       if (s.yearKey) set.add(s.yearKey);
     });
-    caseVisits.forEach((v) => {
+    baseCaseVisits.forEach((v) => {
       if (v.yearKey) set.add(v.yearKey);
     });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [sessions, caseVisits]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [baseSessions, baseCaseVisits, pickerYear]);
+
+  const monthOptionsForPickerYear = useMemo(
+    () =>
+      FULL_MONTH_NAMES.map((name, idx) => {
+        const mStr = String(idx + 1).padStart(2, '0');
+        return {
+          value: `month:${pickerYear}-${mStr}` as PeriodFilter,
+          label: `${name} · ${pickerYear}`
+        };
+      }),
+    [pickerYear]
+  );
+
+  const periodDescription = useMemo(() => {
+    if (period === 'today') return `Dia de hoje (${formatDatePt(getLocalDateKeyOffset(0))})`;
+    if (period === 'yesterday') return `Ontem (${formatDatePt(getLocalDateKeyOffset(1))})`;
+    if (period === '7d') return 'Últimos 7 dias';
+    if (period === '30d') return 'Últimos 30 dias';
+    if (period === 'year') return `Ano de ${getLocalDateKeyOffset(0).slice(0, 4)}`;
+    if (period === 'all') return 'Todo o histórico disponível';
+    if (period.startsWith('date:')) return `Dia ${formatDatePt(period.slice('date:'.length))}`;
+    if (period.startsWith('month:')) return formatMonthPt(period.slice('month:'.length));
+    if (period.startsWith('year:')) return `Ano de ${period.slice('year:'.length)}`;
+    return 'Período selecionado';
+  }, [period]);
+
+  const isSingleDayPeriod =
+    period === 'today' || period === 'yesterday' || period.startsWith('date:');
 
   const matchesPeriod = useCallback(
     (dateKey: string, monthKey: string, yearKey: string) => {
@@ -175,9 +328,11 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
       const currentYear = todayKey.slice(0, 4);
       if (period === 'all') return true;
       if (period === 'today') return dateKey === todayKey;
+      if (period === 'yesterday') return dateKey === getLocalDateKeyOffset(1);
       if (period === '7d') return dateKey >= getLocalDateKeyOffset(6);
       if (period === '30d') return dateKey >= getLocalDateKeyOffset(29);
       if (period === 'year') return yearKey === currentYear;
+      if (period.startsWith('date:')) return dateKey === period.slice('date:'.length);
       if (period.startsWith('month:')) return monthKey === period.slice('month:'.length);
       if (period.startsWith('year:')) return yearKey === period.slice('year:'.length);
       return true;
@@ -239,7 +394,7 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
     };
   }, [filteredSessions, filteredCaseVisits]);
 
-  // Série Temporal (Por Dia, Por Mês ou Por Ano)
+  // Série Temporal (Por Hora, Por Dia, Por Mês ou Por Ano)
   const timelineBuckets = useMemo(() => {
     const bucketMap = new Map<
       string,
@@ -272,9 +427,17 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
       return existing;
     };
 
+    if (granularity === 'hour' && isSingleDayPeriod && (filteredSessions.length > 0 || filteredCaseVisits.length > 0)) {
+      for (let h = 0; h < 24; h += 1) {
+        ensureBucket(String(h).padStart(2, '0'));
+      }
+    }
+
     for (const s of filteredSessions) {
       const k =
-        granularity === 'year'
+        granularity === 'hour'
+          ? getHourBucketKey(s.createdAt)
+          : granularity === 'year'
           ? s.yearKey
           : granularity === 'month'
           ? s.monthKey
@@ -292,7 +455,9 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
 
     for (const v of filteredCaseVisits) {
       const k =
-        granularity === 'year'
+        granularity === 'hour'
+          ? getHourBucketKey(v.createdAt)
+          : granularity === 'year'
           ? v.yearKey
           : granularity === 'month'
           ? v.monthKey
@@ -306,6 +471,7 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
       .map((b) => ({
         key: b.key,
         label: formatDateBucketLabel(b.key, granularity),
+        tableLabel: formatBucketTableTitle(b.key, granularity),
         sessions: b.sessions,
         uniqueVisitors: b.visitorIds.size,
         views: b.views,
@@ -315,8 +481,9 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
       }))
       .sort((a, b) => a.key.localeCompare(b.key));
 
-    return granularity === 'day' ? sorted.slice(-21) : sorted.slice(-12);
-  }, [filteredSessions, filteredCaseVisits, granularity]);
+    if (granularity === 'hour') return sorted;
+    return granularity === 'day' ? sorted.slice(-31) : sorted.slice(-12);
+  }, [filteredSessions, filteredCaseVisits, granularity, isSingleDayPeriod]);
 
   // Estudo Completo por Caso (combinando Analytics + Avaliações + Comentários + Compras)
   const caseStudies = useMemo(() => {
@@ -584,103 +751,149 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
         </div>
       )}
 
-      {/* Barra Superior de Período & Atualização */}
-      <div className="rounded-xl bg-[#101116] border border-stone-800/90 p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-red-400 flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 shrink-0" />
-            <span>Estudo Completo do Site & Audiência Real</span>
+      {/* Barra Superior de Período, Calendário & Atualização */}
+      <div className="rounded-xl bg-[#101116] border border-stone-800/90 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-mono font-bold uppercase tracking-wider text-red-400 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 shrink-0" />
+              <span>Estudo Completo do Site & Audiência Real</span>
+            </div>
+            <p className="text-xs font-mono text-stone-400">
+              A visualizar: <strong className="text-[#F2EFE9]">{periodDescription}</strong>
+              {' '}· Conta administrativa ignorada.
+              {fetchedAt && (
+                <span className="text-stone-500">
+                  {' '}· Atualizado às{' '}
+                  {new Intl.DateTimeFormat('pt-PT', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                  }).format(new Date(fetchedAt))}
+                </span>
+              )}
+            </p>
           </div>
-          <p className="text-xs font-mono text-stone-400">
-            Dados 100% reais medidos em cada visita ao site (excluindo a sua área administrativa).
-            {fetchedAt && (
-              <span className="text-stone-500">
-                {' '}· Última leitura:{' '}
-                {new Intl.DateTimeFormat('pt-PT', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit'
-                }).format(new Date(fetchedAt))}
-              </span>
-            )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: 'today', label: 'Hoje' },
-              { id: '7d', label: '7 Dias' },
-              { id: '30d', label: '30 Dias' },
-              { id: 'year', label: 'Este Ano' },
-              { id: 'all', label: 'Tudo' }
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setPeriod(opt.id)}
-              className={`px-3 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer border whitespace-nowrap ${
-                period === opt.id
-                  ? 'bg-red-700 text-white border-red-600 font-bold'
-                  : 'bg-[#0A0A0E] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-
-          {availableMonths.length > 0 && (
-            <select
-              aria-label="Filtrar por mês específico"
-              value={period.startsWith('month:') ? period : ''}
-              onChange={(e) => {
-                if (e.target.value) setPeriod(e.target.value as PeriodFilter);
-              }}
-              className="bg-[#0A0A0E] border border-stone-800 rounded-lg px-3 py-2 text-xs font-mono text-stone-300 focus:outline-none focus:border-red-600 cursor-pointer"
-            >
-              <option value="">Por Mês...</option>
-              {availableMonths.map((m) => (
-                <option key={m} value={`month:${m}`}>
-                  Mês {m}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {availableYears.length > 0 && (
-            <select
-              aria-label="Filtrar por ano específico"
-              value={period.startsWith('year:') ? period : ''}
-              onChange={(e) => {
-                if (e.target.value) setPeriod(e.target.value as PeriodFilter);
-              }}
-              className="bg-[#0A0A0E] border border-stone-800 rounded-lg px-3 py-2 text-xs font-mono text-stone-300 focus:outline-none focus:border-red-600 cursor-pointer"
-            >
-              <option value="">Por Ano...</option>
-              {availableYears.map((y) => (
-                <option key={y} value={`year:${y}`}>
-                  Ano {y}
-                </option>
-              ))}
-            </select>
-          )}
 
           <button
             type="button"
-            onClick={() => void loadAnalytics()}
+            onClick={() => {
+              const scope = baseTruncated ? getScopeFromPeriod(period) : undefined;
+              void loadAnalytics(scope);
+            }}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#16171F] hover:bg-[#1E202B] border border-stone-700 text-xs font-mono font-bold text-[#F2EFE9] transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#16171F] hover:bg-[#1E202B] border border-stone-700 text-xs font-mono font-bold text-[#F2EFE9] transition-colors cursor-pointer disabled:opacity-60 shrink-0 self-start sm:self-auto"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Atualizar</span>
           </button>
         </div>
+
+        <div className="pt-3 border-t border-stone-800/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Atalhos Rápidos */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'today', label: 'Hoje' },
+                { id: 'yesterday', label: 'Ontem' },
+                { id: '7d', label: '7 Dias' },
+                { id: '30d', label: '30 Dias' },
+                { id: 'year', label: 'Este Ano' },
+                { id: 'all', label: 'Tudo' }
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleSelectPeriod(opt.id)}
+                className={`px-3 py-2 rounded-lg text-xs font-mono transition-colors cursor-pointer border whitespace-nowrap ${
+                  period === opt.id
+                    ? 'bg-red-700 text-white border-red-600 font-bold'
+                    : 'bg-[#0A0A0E] text-stone-400 hover:text-[#F2EFE9] border-stone-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Seletor Direto de Calendário (Dia), Mês e Ano */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 bg-[#0A0A0E] border rounded-lg px-2.5 py-1.5 text-xs font-mono cursor-pointer transition-colors focus-within:border-red-600 border-stone-800 hover:border-stone-700">
+              <Calendar className="w-3.5 h-3.5 text-red-400 shrink-0" />
+              <span className="text-stone-400 whitespace-nowrap">Dia:</span>
+              <input
+                type="date"
+                aria-label="Escolher dia no calendário"
+                value={calendarDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val) {
+                    setCalendarDate(val);
+                    handleSelectPeriod(`date:${val}`);
+                  }
+                }}
+                className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer [color-scheme:dark] ${
+                  period.startsWith('date:') ? 'text-white font-bold' : 'text-stone-200'
+                }`}
+              />
+            </label>
+
+            <div className="inline-flex items-center gap-1.5 bg-[#0A0A0E] border border-stone-800 rounded-lg px-2.5 py-1.5 text-xs font-mono">
+              <span className="text-stone-400 whitespace-nowrap">Mês:</span>
+              <select
+                aria-label="Escolher mês específico"
+                value={period.startsWith('month:') ? period : ''}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleSelectPeriod(e.target.value as PeriodFilter);
+                  }
+                }}
+                className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                  period.startsWith('month:') ? 'text-white font-bold' : 'text-stone-300'
+                }`}
+              >
+                <option value="" className="bg-[#0A0A0E] text-stone-400">
+                  Selecionar mês...
+                </option>
+                {monthOptionsForPickerYear.map((m) => (
+                  <option key={m.value} value={m.value} className="bg-[#0A0A0E] text-stone-200">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-[#0A0A0E] border border-stone-800 rounded-lg px-2.5 py-1.5 text-xs font-mono">
+              <span className="text-stone-400 whitespace-nowrap">Ano:</span>
+              <select
+                aria-label="Escolher ano específico"
+                value={pickerYear}
+                onChange={(e) => {
+                  const chosenYear = e.target.value;
+                  if (chosenYear) {
+                    setPickerYear(chosenYear);
+                    handleSelectPeriod(`year:${chosenYear}`);
+                  }
+                }}
+                className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                  period.startsWith('year:') ? 'text-white font-bold' : 'text-stone-300'
+                }`}
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y} className="bg-[#0A0A0E] text-stone-200">
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {truncatedNotice && (
+      {baseTruncated && !scopedSessions && (
         <div className="rounded-lg border border-stone-800 bg-[#101116] px-4 py-2.5 text-[11px] font-mono text-stone-400">
-          A mostrar as últimas 2.000 sessões e 3.000 aberturas de caso para manter o consumo da base de dados leve.
+          Visão geral carregada com os últimos 2.000 registos. Ao escolher um dia, mês ou ano específico, a base de dados consulta esse período diretamente.
         </div>
       )}
 
@@ -780,22 +993,25 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
         </div>
       )}
 
-      {/* 2. EVOLUÇÃO TEMPORAL (DIA / MÊS / ANO) */}
+      {/* 2. EVOLUÇÃO TEMPORAL (HORA / DIA / MÊS / ANO) */}
       <section className="rounded-xl bg-[#111216] border border-stone-800/90 p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-800/90 pb-4">
           <div className="space-y-1">
             <h2 className="text-lg font-cinzel font-bold text-[#F2EFE9] flex items-center gap-2">
               <Calendar className="w-4 h-4 text-red-500" />
-              <span>Tráfego por Dia, Mês e Ano</span>
+              <span>Tráfego por Hora, Dia, Mês e Ano</span>
             </h2>
             <p className="text-xs font-mono text-stone-400">
-              Compare visualizações, visitantes retidos e tempo de permanência ao longo do tempo.
+              {granularity === 'hour'
+                ? `Distribuição horária (00h–23h) em ${periodDescription}.`
+                : 'Compare visualizações, visitantes retidos e tempo de permanência ao longo do tempo.'}
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0A0A0E] border border-stone-800">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0A0A0E] border border-stone-800 self-start sm:self-auto">
             {(
               [
+                { id: 'hour', label: 'Por Hora' },
                 { id: 'day', label: 'Por Dia' },
                 { id: 'month', label: 'Por Mês' },
                 { id: 'year', label: 'Por Ano' }
@@ -805,7 +1021,7 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
                 key={g.id}
                 type="button"
                 onClick={() => setGranularity(g.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
                   granularity === g.id
                     ? 'bg-red-700 text-white font-bold'
                     : 'text-stone-400 hover:text-white'
@@ -821,41 +1037,48 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
           <div className="py-10 text-center space-y-2 border border-dashed border-stone-800 rounded-lg bg-[#0B0C10]">
             <Activity className="w-6 h-6 text-stone-500 mx-auto" />
             <p className="text-xs font-mono text-stone-300">
-              Ainda não existem visitas registadas neste período.
+              Ainda não existem visitas registadas para {periodDescription}.
             </p>
             <p className="text-[11px] font-mono text-stone-500 max-w-md mx-auto">
-              Assim que os visitantes navegarem pelas páginas públicas do site, os gráficos diários, mensais e anuais serão preenchidos automaticamente com dados reais.
+              Assim que houver acessos públicos nesta data, mês ou ano selecionados, os dados horários e diários aparecerão aqui automaticamente.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             <div className="overflow-x-auto pb-2">
-              <div className="min-w-[520px] h-52 flex items-end gap-2 sm:gap-3 px-2 pt-6 border-b border-stone-800">
+              <div className="min-w-[560px] h-52 flex items-end gap-1.5 sm:gap-2.5 px-2 pt-6 border-b border-stone-800">
                 {timelineBuckets.map((bucket) => {
-                  const viewsH = Math.max(6, Math.round((bucket.views / maxBucketViews) * 100));
-                  const retainedH = Math.max(
-                    bucket.retained > 0 ? 6 : 0,
-                    Math.round((bucket.retained / maxBucketViews) * 100)
-                  );
+                  const viewsH =
+                    bucket.views > 0
+                      ? Math.max(6, Math.round((bucket.views / maxBucketViews) * 100))
+                      : 0;
+                  const retainedH =
+                    bucket.retained > 0
+                      ? Math.max(6, Math.round((bucket.retained / maxBucketViews) * 100))
+                      : 0;
                   return (
                     <div
                       key={bucket.key}
-                      className="flex-1 min-w-[34px] flex flex-col items-center justify-end gap-2 h-full group"
+                      className="flex-1 min-w-[20px] flex flex-col items-center justify-end gap-2 h-full group"
                     >
                       <div className="text-[10px] font-mono text-stone-400 tabular-nums opacity-85 group-hover:text-white">
-                        {bucket.views}
+                        {bucket.views > 0 ? bucket.views : ''}
                       </div>
                       <div
-                        className="w-full max-w-[34px] flex items-end justify-center gap-1 h-32"
-                        title={`${bucket.key}: ${bucket.views} views · ${bucket.uniqueVisitors} visitantes · ${bucket.retained} ficaram · média ${formatDurationPt(bucket.avgDurationSec)}`}
+                        className="w-full max-w-[30px] flex items-end justify-center gap-0.5 h-32"
+                        title={`${bucket.tableLabel}: ${bucket.views} views · ${bucket.uniqueVisitors} visitantes · ${bucket.retained} ficaram · média ${formatDurationPt(bucket.avgDurationSec)}`}
                       >
                         <div
-                          className="w-1/2 bg-red-600/85 hover:bg-red-500 rounded-t transition-all"
-                          style={{ height: `${viewsH}%` }}
+                          className={`w-1/2 rounded-t transition-all ${
+                            viewsH > 0 ? 'bg-red-600/85 hover:bg-red-500' : 'bg-stone-800/50 h-[2px]'
+                          }`}
+                          style={viewsH > 0 ? { height: `${viewsH}%` } : undefined}
                         />
                         <div
-                          className="w-1/2 bg-emerald-500/80 hover:bg-emerald-400 rounded-t transition-all"
-                          style={{ height: `${retainedH}%` }}
+                          className={`w-1/2 rounded-t transition-all ${
+                            retainedH > 0 ? 'bg-emerald-500/80 hover:bg-emerald-400' : 'bg-stone-800/30 h-[2px]'
+                          }`}
+                          style={retainedH > 0 ? { height: `${retainedH}%` } : undefined}
                         />
                       </div>
                       <span className="text-[10px] font-mono text-stone-400 tabular-nums pb-1 whitespace-nowrap">
@@ -886,7 +1109,9 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-[#0B0C10] text-stone-400 uppercase text-[10px] border-b border-stone-800">
                   <tr>
-                    <th className="py-2.5 px-3">Período</th>
+                    <th className="py-2.5 px-3">
+                      {granularity === 'hour' ? 'Horário' : 'Período'}
+                    </th>
                     <th className="py-2.5 px-3 text-right">Visitantes</th>
                     <th className="py-2.5 px-3 text-right">Sessões</th>
                     <th className="py-2.5 px-3 text-right">Views</th>
@@ -896,9 +1121,14 @@ export const AdminAnalyticsSection: React.FC<AdminAnalyticsSectionProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-800/70">
-                  {[...timelineBuckets].reverse().slice(0, 10).map((b) => (
+                  {(granularity === 'hour'
+                    ? [...timelineBuckets].filter((b) => b.sessions > 0 || b.views > 0 || b.whatsappClicks > 0).reverse()
+                    : [...timelineBuckets].reverse().slice(0, 12)
+                  ).map((b) => (
                     <tr key={b.key} className="hover:bg-[#16171F]/70 transition-colors">
-                      <td className="py-2.5 px-3 text-[#F2EFE9] font-bold tabular-nums">{b.key}</td>
+                      <td className="py-2.5 px-3 text-[#F2EFE9] font-bold tabular-nums">
+                        {b.tableLabel}
+                      </td>
                       <td className="py-2.5 px-3 text-right text-stone-300 tabular-nums">{b.uniqueVisitors}</td>
                       <td className="py-2.5 px-3 text-right text-stone-300 tabular-nums">{b.sessions}</td>
                       <td className="py-2.5 px-3 text-right text-amber-300 font-bold tabular-nums">{b.views}</td>

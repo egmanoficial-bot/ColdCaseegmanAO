@@ -9,6 +9,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -690,7 +691,11 @@ class AnalyticsService {
     void this.flushCaseVisits();
   }
 
-  public async fetchAdminAnalytics(): Promise<AnalyticsFetchResult> {
+  public async fetchAdminAnalytics(scope?: {
+    dateKey?: string;
+    monthKey?: string;
+    yearKey?: string;
+  }): Promise<AnalyticsFetchResult> {
     if (!authService.isAuthenticated()) {
       return {
         sessions: [],
@@ -706,21 +711,57 @@ class AnalyticsService {
     const CASE_VISITS_LIMIT = 3000;
 
     try {
-      const [sessionsSnap, caseVisitsSnap] = await Promise.all([
-        getDocs(
-          query(
+      const sessionsQuery = scope?.dateKey
+        ? query(
+            collection(db, 'analyticsSessions'),
+            where('dateKey', '==', scope.dateKey),
+            limit(SESSIONS_LIMIT)
+          )
+        : scope?.monthKey
+        ? query(
+            collection(db, 'analyticsSessions'),
+            where('monthKey', '==', scope.monthKey),
+            limit(SESSIONS_LIMIT)
+          )
+        : scope?.yearKey
+        ? query(
+            collection(db, 'analyticsSessions'),
+            where('yearKey', '==', scope.yearKey),
+            limit(SESSIONS_LIMIT)
+          )
+        : query(
             collection(db, 'analyticsSessions'),
             orderBy('createdAt', 'desc'),
             limit(SESSIONS_LIMIT)
+          );
+
+      const caseVisitsQuery = scope?.dateKey
+        ? query(
+            collection(db, 'analyticsCaseVisits'),
+            where('dateKey', '==', scope.dateKey),
+            limit(CASE_VISITS_LIMIT)
           )
-        ),
-        getDocs(
-          query(
+        : scope?.monthKey
+        ? query(
+            collection(db, 'analyticsCaseVisits'),
+            where('monthKey', '==', scope.monthKey),
+            limit(CASE_VISITS_LIMIT)
+          )
+        : scope?.yearKey
+        ? query(
+            collection(db, 'analyticsCaseVisits'),
+            where('yearKey', '==', scope.yearKey),
+            limit(CASE_VISITS_LIMIT)
+          )
+        : query(
             collection(db, 'analyticsCaseVisits'),
             orderBy('createdAt', 'desc'),
             limit(CASE_VISITS_LIMIT)
-          )
-        )
+          );
+
+      const [sessionsSnap, caseVisitsSnap] = await Promise.all([
+        getDocs(sessionsQuery),
+        getDocs(caseVisitsQuery)
       ]);
 
       const sessions: AnalyticsSessionRecord[] = sessionsSnap.docs.map((docSnap) => {
