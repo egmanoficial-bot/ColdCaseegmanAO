@@ -8,7 +8,8 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc
+  updateDoc,
+  writeBatch
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { ColdCaseItem } from '../types/case';
@@ -173,6 +174,104 @@ class AnalyticsService {
   private tickTimerId: number | null = null;
   private flushTimerId: number | null = null;
   private lifecycleBound = false;
+  private visibilityHandler: (() => void) | null = null;
+  private pagehideHandler: (() => void) | null = null;
+  private adminSessionExcluded = false;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      if (authService.isAdminAccountActive()) {
+        this.adminSessionExcluded = true;
+      }
+      authService.subscribe((adminUser) => {
+        if (adminUser !== null || authService.isAdminAccountActive()) {
+          void this.handleAdminSessionDetected();
+        } else if (authService.isAuthInitialized() && this.adminSessionExcluded) {
+          this.adminSessionExcluded = false;
+        }
+      });
+    }
+  }
+
+  private isAdminExcluded(): boolean {
+    return (
+      this.adminSessionExcluded ||
+      this.activeSection === 'admin' ||
+      authService.isAdminAccountActive()
+    );
+  }
+
+  private clearLifecycle(): void {
+    if (this.tickTimerId !== null) {
+      window.clearInterval(this.tickTimerId);
+      this.tickTimerId = null;
+    }
+    if (this.flushTimerId !== null) {
+      window.clearInterval(this.flushTimerId);
+      this.flushTimerId = null;
+    }
+    if (this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
+    }
+    if (this.pagehideHandler) {
+      window.removeEventListener('pagehide', this.pagehideHandler);
+      this.pagehideHandler = null;
+    }
+    this.lifecycleBound = false;
+  }
+
+  private async handleAdminSessionDetected(): Promise<void> {
+    this.adminSessionExcluded = true;
+    this.clearLifecycle();
+
+    // Wait for any in-flight creation write from pre-login browsing before cleaning up
+    if (this.sessionCreatePromise) {
+      try {
+        await this.sessionCreatePromise;
+      } catch {
+        // ignore
+      }
+    }
+
+    const sessionIdToDelete =
+      this.sessionCreated && this.sessionMeta?.sessionId ? this.sessionMeta.sessionId : null;
+    const visitIdsToDelete: string[] = [];
+    for (const entry of this.caseVisitMap.values()) {
+      if (entry.created && entry.visitId) {
+        visitIdsToDelete.push(entry.visitId);
+      }
+    }
+
+    this.sessionMeta = null;
+    this.initialized = false;
+    this.sessionCreated = false;
+    this.sessionCreatePromise = null;
+    this.sessionDirty = false;
+    this.pageViews = 0;
+    this.durationSec = 0;
+    this.lastFlushedDurationSec = 0;
+    this.pagesVisited = {};
+    this.clickCounts = {};
+    this.casesViewed = [];
+    this.activeCaseId = null;
+    this.caseVisitMap.clear();
+
+    if (sessionIdToDelete || visitIdsToDelete.length > 0) {
+      try {
+        const batch = writeBatch(db);
+        if (sessionIdToDelete) {
+          batch.delete(doc(db, 'analyticsSessions', sessionIdToDelete));
+        }
+        for (const visitId of visitIdsToDelete) {
+          batch.delete(doc(db, 'analyticsCaseVisits', visitId));
+        }
+        await batch.commit();
+      } catch {
+        // Ignore if session doc did not exist or rules forbid
+      }
+    }
+  }
 
   private ensureIdentity(initialSection: AnalyticsPageSection): StoredSessionMeta | null {
     if (typeof window === 'undefined') return null;
@@ -212,12 +311,12 @@ class AnalyticsService {
   }
 
   private bindLifecycle(): void {
-    if (this.lifecycleBound || typeof window === 'undefined') return;
+    if (this.lifecycleBound || typeof window === 'undefined' || this.isAdminExcluded()) return;
     this.lifecycleBound = true;
 
     this.tickTimerId = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (this.activeSection === 'admin') return;
+      if (this.isAdminExcluded()) return;
 
       this.durationSec = clampInt(this.durationSec + 1, 0, 86400);
       if (this.activeSection === 'case-detail' && this.activeCaseId) {
@@ -233,18 +332,24 @@ class AnalyticsService {
     }, 1000);
 
     this.flushTimerId = window.setInterval(() => {
-      void this.flushAll();
+      if (!this.isAdminExcluded()) {
+        void this.flushAll();
+      }
     }, 15000);
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
+    this.visibilityHandler = () => {
+      if (document.visibilityState === 'hidden' && !this.isAdminExcluded()) {
         void this.flushAll(true);
       }
-    });
+    };
+    document.addEventListener('visibilitychange', this.visibilityHandler);
 
-    window.addEventListener('pagehide', () => {
-      void this.flushAll(true);
-    });
+    this.pagehideHandler = () => {
+      if (!this.isAdminExcluded()) {
+        void this.flushAll(true);
+      }
+    };
+    window.addEventListener('pagehide', this.pagehideHandler);
   }
 
   private sanitizePagesVisited(): Partial<Record<AnalyticsPageSection, number>> {
@@ -283,6 +388,7 @@ class AnalyticsService {
   }
 
   private async ensureSessionCreated(): Promise<boolean> {
+    if (this.isAdminExcluded()) return false;
     if (this.sessionCreated) return true;
     if (this.sessionCreatePromise) return this.sessionCreatePromise;
 
@@ -293,6 +399,9 @@ class AnalyticsService {
       this.activeSection === 'admin' ? meta.entryPath : this.activeSection;
 
     this.sessionCreatePromise = (async () => {
+      await authService.waitForAuthInitialized();
+      if (this.isAdminExcluded()) return false;
+
       try {
         const ref = doc(db, 'analyticsSessions', meta.sessionId);
         const safePageViews = clampInt(Math.max(1, this.pageViews), 1, 10);
@@ -352,11 +461,12 @@ class AnalyticsService {
   }
 
   private async flushSession(): Promise<void> {
+    if (this.isAdminExcluded()) return;
     if (!this.sessionMeta || !this.sessionDirty || this.sessionFlushInFlight) return;
     this.sessionFlushInFlight = true;
     try {
       const created = await this.ensureSessionCreated();
-      if (!created || !this.sessionMeta) return;
+      if (!created || !this.sessionMeta || this.isAdminExcluded()) return;
       if (!this.sessionDirty && this.durationSec === this.lastFlushedDurationSec) return;
 
       const lastPath: AnalyticsPageSection =
@@ -385,9 +495,10 @@ class AnalyticsService {
   }
 
   private async flushCaseVisits(): Promise<void> {
+    if (this.isAdminExcluded()) return;
     if (!this.sessionMeta || !this.visitorId) return;
     const ready = await this.ensureSessionCreated();
-    if (!ready) return;
+    if (!ready || this.isAdminExcluded()) return;
 
     for (const entry of this.caseVisitMap.values()) {
       if (!entry.dirty) continue;
@@ -453,6 +564,7 @@ class AnalyticsService {
   }
 
   public async flushAll(forceDurationDirty = false): Promise<void> {
+    if (this.isAdminExcluded()) return;
     if (forceDurationDirty && this.durationSec > this.lastFlushedDurationSec) {
       this.sessionDirty = true;
     }
@@ -464,7 +576,7 @@ class AnalyticsService {
     if (typeof window === 'undefined') return;
     this.activeSection = section;
 
-    if (section === 'admin') {
+    if (section === 'admin' || this.isAdminExcluded()) {
       this.activeCaseId = null;
       return;
     }
@@ -494,10 +606,10 @@ class AnalyticsService {
   }
 
   public trackClick(key: AnalyticsClickKey): void {
-    if (typeof window === 'undefined' || this.activeSection === 'admin') return;
+    if (typeof window === 'undefined' || this.isAdminExcluded()) return;
     if (!ALLOWED_CLICK_KEYS.includes(key)) return;
     if (!this.sessionMeta) {
-      this.ensureIdentity(this.activeSection);
+      this.ensureIdentity(this.activeSection === 'admin' ? 'home' : this.activeSection);
     }
     this.bindLifecycle();
 
@@ -510,7 +622,7 @@ class AnalyticsService {
   }
 
   public trackCaseOpen(caseItem: ColdCaseItem): void {
-    if (typeof window === 'undefined' || this.activeSection === 'admin') return;
+    if (typeof window === 'undefined' || this.isAdminExcluded()) return;
     if (!caseItem?.id || !isCasePubliclyVisible(caseItem)) return;
 
     const meta = this.ensureIdentity('case-detail');
@@ -551,7 +663,7 @@ class AnalyticsService {
   }
 
   public trackCaseTab(caseId: string, tab: AnalyticsCaseTabKey): void {
-    if (this.activeSection === 'admin' || !ALLOWED_TAB_KEYS.includes(tab)) return;
+    if (this.isAdminExcluded() || !ALLOWED_TAB_KEYS.includes(tab)) return;
     const entry = this.caseVisitMap.get(caseId);
     if (!entry) return;
     entry.tabClicks[tab] = clampInt((entry.tabClicks[tab] || 0) + 1, 1, 200);
@@ -559,6 +671,7 @@ class AnalyticsService {
   }
 
   public trackCaseWhatsAppClick(caseId: string): void {
+    if (this.isAdminExcluded()) return;
     this.trackClick('case_whatsapp_cta');
     const entry = this.caseVisitMap.get(caseId);
     if (!entry) return;
@@ -568,6 +681,7 @@ class AnalyticsService {
   }
 
   public trackCaseShareClick(caseId: string): void {
+    if (this.isAdminExcluded()) return;
     this.trackClick('case_share');
     const entry = this.caseVisitMap.get(caseId);
     if (!entry) return;

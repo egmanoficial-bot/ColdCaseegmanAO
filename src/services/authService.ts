@@ -22,14 +22,24 @@ export class AuthService {
   private authInitialized = false;
   private listeners: ((user: AdminUser | null) => void)[] = [];
   private visitorListeners: ((user: VisitorGoogleUser | null) => void)[] = [];
+  private authReadyPromise: Promise<void>;
+  private resolveAuthReady: (() => void) | null = null;
 
   constructor() {
+    this.authReadyPromise = new Promise<void>((resolve) => {
+      this.resolveAuthReady = resolve;
+    });
+
     onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         this.firebaseUser = null;
         this.currentUser = null;
         this.visitorUser = null;
         this.authInitialized = true;
+        if (this.resolveAuthReady) {
+          this.resolveAuthReady();
+          this.resolveAuthReady = null;
+        }
         this.notifyListeners();
         return;
       }
@@ -54,6 +64,10 @@ export class AuthService {
         this.currentUser = null;
       }
       this.authInitialized = true;
+      if (this.resolveAuthReady) {
+        this.resolveAuthReady();
+        this.resolveAuthReady = null;
+      }
       this.notifyListeners();
     });
   }
@@ -228,6 +242,25 @@ export class AuthService {
 
   public isAuthenticated(): boolean {
     return this.currentUser !== null && this.firebaseUser !== null;
+  }
+
+  public isAuthInitialized(): boolean {
+    return this.authInitialized;
+  }
+
+  public waitForAuthInitialized(): Promise<void> {
+    if (this.authInitialized) return Promise.resolve();
+    return this.authReadyPromise;
+  }
+
+  public isAdminAccountActive(): boolean {
+    if (this.currentUser !== null && this.firebaseUser !== null) {
+      return true;
+    }
+    const active = auth.currentUser || this.firebaseUser;
+    return Boolean(
+      active?.emailVerified && active.email?.toLowerCase() === 'egmanoficial@gmail.com'
+    );
   }
 
   public getCurrentUser(): AdminUser | null {
