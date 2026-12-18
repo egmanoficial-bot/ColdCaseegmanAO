@@ -20,10 +20,7 @@ function createFirestoreClient(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 15
-        }
+        experimentalAutoDetectLongPolling: true
       },
       databaseId
     );
@@ -104,22 +101,32 @@ async function testConnection(): Promise<void> {
     return;
   }
 
+  const isOfflineError = (err: unknown): boolean => {
+    if (!(err instanceof Error)) return false;
+    const msg = err.message.toLowerCase();
+    return msg.includes('the client is offline') || msg.includes('unavailable');
+  };
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+    if (isOfflineError(error)) {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (typeof window !== 'undefined') {
+          window.addEventListener('online', () => {
+            void testConnection();
+          }, { once: true });
+        }
         return;
       }
       try {
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline')
-        ) {
-          console.error('Por favor verifique a sua configuração Firebase.');
+        if (isOfflineError(retryError)) {
+          console.warn(
+            'Não foi possível contactar o servidor Firestore neste momento. A ligação será retomada automaticamente quando a rede estabilizar.'
+          );
         }
       }
     }
