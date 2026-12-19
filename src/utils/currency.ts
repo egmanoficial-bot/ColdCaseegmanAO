@@ -53,6 +53,13 @@ export function isFreeCasePrice(priceKz: unknown): boolean {
   return !Number.isFinite(num) || num <= 0;
 }
 
+export function isPromotionalCase(item: {
+  isPromotional?: boolean;
+  priceKz?: unknown;
+}): boolean {
+  return Boolean(item.isPromotional) || isFreeCasePrice(item.priceKz);
+}
+
 export function convertPriceFromKz(
   priceKz: number,
   currency: SupportedCurrency

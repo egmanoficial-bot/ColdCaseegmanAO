@@ -24,6 +24,7 @@ import {
   parsePlayerRange
 } from '../utils/caseStyles';
 import { isCasePubliclyVisible, isRawFirestoreCaseLive } from '../utils/schedule';
+import { isPromotionalCase } from '../utils/currency';
 
 interface RatingSummaryMap {
   [caseId: string]: {
@@ -307,6 +308,7 @@ class CaseStorageService {
       status: parsedStatus,
       scheduledAt: rawScheduledAt || null,
       featured: Boolean(data.featured),
+      isPromotional: Boolean(data.isPromotional),
       coverImage: normalizeImageUrl(data.coverImage),
       victim: primaryVictim,
       victims,
@@ -652,12 +654,19 @@ class CaseStorageService {
   }
 
   public getFeaturedPublicCases(): ColdCaseItem[] {
-    const featuredList = this.publicCases
+    const regularPublic = this.publicCases.filter((c) => !isPromotionalCase(c));
+    const featuredList = regularPublic
       .filter((c) => c.featured)
       .slice(0, 3)
       .map((c) => ({ ...c }));
     if (featuredList.length > 0) return featuredList;
-    return this.publicCases.length > 0 ? [{ ...this.publicCases[0] }] : [];
+    return regularPublic.length > 0 ? [{ ...regularPublic[0] }] : [];
+  }
+
+  public getFeaturedFreePublicCases(): ColdCaseItem[] {
+    return this.publicCases
+      .filter((c) => isPromotionalCase(c) && c.featured)
+      .map((c) => ({ ...c }));
   }
 
   public getFeaturedPublicCase(): ColdCaseItem | null {
@@ -966,6 +975,7 @@ class CaseStorageService {
       scheduledAt: scheduledTimestamp,
       publicFrom: scheduledTimestamp,
       featured: Boolean(data.featured),
+      ...(data.isPromotional ? { isPromotional: true } : {}),
       coverImage: normalizeImageUrl(data.coverImage),
       victim: primaryVictim
         ? {
@@ -1063,7 +1073,13 @@ class CaseStorageService {
         await setDoc(doc(db, 'cases', caseId, 'vault', 'secret'), vaultPayload);
       }
 
-      if (newCaseData.featured) {
+      if (
+        newCaseData.featured &&
+        !isPromotionalCase({
+          isPromotional: Boolean(newCaseData.isPromotional),
+          priceKz: publicPayload.priceKz
+        })
+      ) {
         await this.enforceFeaturedLimit(caseId, 3);
       }
       await this.refreshAdminCases();
@@ -1075,6 +1091,16 @@ class CaseStorageService {
         updatedAt: nowIso
       };
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (
+        code === 'permission-denied' &&
+        newCaseData.isPromotional &&
+        Number(newCaseData.priceKz) > 0
+      ) {
+        throw new Error(
+          'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
+        );
+      }
       handleFirestoreError(error, OperationType.CREATE, casePath);
     }
   }
@@ -1122,7 +1148,13 @@ class CaseStorageService {
         await setDoc(doc(db, 'cases', id, 'vault', 'secret'), vaultPayload);
       }
 
-      if (mergedInput.featured) {
+      if (
+        mergedInput.featured &&
+        !isPromotionalCase({
+          isPromotional: Boolean(mergedInput.isPromotional),
+          priceKz: payload.priceKz
+        })
+      ) {
         await this.enforceFeaturedLimit(id, 3);
       }
       await this.refreshAdminCases();
@@ -1133,6 +1165,16 @@ class CaseStorageService {
         updatedAt: new Date().toISOString()
       };
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (
+        code === 'permission-denied' &&
+        updates.isPromotional &&
+        Number(updates.priceKz ?? 0) > 0
+      ) {
+        throw new Error(
+          'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
+        );
+      }
       handleFirestoreError(error, OperationType.UPDATE, casePath);
     }
   }
@@ -1173,13 +1215,21 @@ class CaseStorageService {
 
   private async enforceFeaturedLimit(keepId: string, maxFeatured = 3): Promise<void> {
     const snap = await getDocs(collection(db, 'cases'));
-    const otherFeatured = snap.docs.filter(
-      (docSnap) => docSnap.id !== keepId && Boolean(docSnap.data()?.featured)
-    );
+    const otherFeaturedRegular = snap.docs.filter((docSnap) => {
+      if (docSnap.id === keepId) return false;
+      const d = docSnap.data();
+      return (
+        Boolean(d?.featured) &&
+        !isPromotionalCase({
+          isPromotional: Boolean(d?.isPromotional),
+          priceKz: d?.priceKz
+        })
+      );
+    });
     const maxOthers = Math.max(0, maxFeatured - 1);
-    if (otherFeatured.length <= maxOthers) return;
+    if (otherFeaturedRegular.length <= maxOthers) return;
 
-    const excess = otherFeatured.slice(maxOthers);
+    const excess = otherFeaturedRegular.slice(maxOthers);
     const batch = writeBatch(db);
     for (const docSnap of excess) {
       batch.update(docSnap.ref, {
@@ -1192,7 +1242,7 @@ class CaseStorageService {
 
   public async setFeaturedCase(
     id: string
-  ): Promise<{ featured: boolean; count: number; limitReached?: boolean }> {
+  ): Promise<{ featured: boolean; count: number; limitReached?: boolean; isFree?: boolean }> {
     if (!authService.isAuthenticated()) {
       return { featured: false, count: 0 };
     }
@@ -1204,13 +1254,26 @@ class CaseStorageService {
       }
 
       const rawData = targetSnap.data() as Record<string, unknown>;
+      const isTargetPromo = isPromotionalCase({
+        isPromotional: Boolean(rawData.isPromotional),
+        priceKz: rawData.priceKz
+      });
       const currentlyFeatured = Boolean(rawData.featured);
       const normalizedPatch = {
         category: normalizeCaseCategory(rawData.category),
         difficulty: normalizeCaseDifficulty(rawData.difficulty)
       };
       const allSnap = await getDocs(collection(db, 'cases'));
-      const featuredDocs = allSnap.docs.filter((d) => Boolean(d.data()?.featured));
+      const featuredSameGroupDocs = allSnap.docs.filter((d) => {
+        const docData = d.data();
+        return (
+          Boolean(docData?.featured) &&
+          isPromotionalCase({
+            isPromotional: Boolean(docData?.isPromotional),
+            priceKz: docData?.priceKz
+          }) === isTargetPromo
+        );
+      });
 
       if (currentlyFeatured) {
         await updateDoc(targetRef, {
@@ -1219,11 +1282,20 @@ class CaseStorageService {
           updatedAt: serverTimestamp()
         });
         await this.refreshAdminCases();
-        return { featured: false, count: Math.max(0, featuredDocs.length - 1) };
+        return {
+          featured: false,
+          count: Math.max(0, featuredSameGroupDocs.length - 1),
+          isFree: isTargetPromo
+        };
       }
 
-      if (featuredDocs.length >= 3) {
-        return { featured: false, count: featuredDocs.length, limitReached: true };
+      if (!isTargetPromo && featuredSameGroupDocs.length >= 3) {
+        return {
+          featured: false,
+          count: featuredSameGroupDocs.length,
+          limitReached: true,
+          isFree: false
+        };
       }
 
       await updateDoc(targetRef, {
@@ -1232,7 +1304,11 @@ class CaseStorageService {
         updatedAt: serverTimestamp()
       });
       await this.refreshAdminCases();
-      return { featured: true, count: featuredDocs.length + 1 };
+      return {
+        featured: true,
+        count: featuredSameGroupDocs.length + 1,
+        isFree: isTargetPromo
+      };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `cases/${id}`);
     }

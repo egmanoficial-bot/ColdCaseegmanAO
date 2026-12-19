@@ -13,7 +13,7 @@ import {
   normalizeCaseCategory
 } from '../utils/caseStyles';
 import { CurrencyPrice, FreeCaseBadge } from './CurrencyControls';
-import { isFreeCasePrice } from '../utils/currency';
+import { isFreeCasePrice, isPromotionalCase } from '../utils/currency';
 import {
   ArrowRight,
   Bookmark,
@@ -303,8 +303,11 @@ export const ArchiveCarouselView: React.FC<ArchiveModeCommonProps> = ({
                 <span className="px-2.5 py-1 rounded bg-[#0A0B0F]/85 border border-stone-700/80 text-[11px] font-mono font-bold text-[#F2EFE9] tracking-wider">
                   {current.caseNumber}
                 </span>
-                {isFreeCasePrice(current.priceKz) && (
-                  <FreeCaseBadge size="xs" label="CASO GRÁTIS" />
+                {isPromotionalCase(current) && (
+                  <FreeCaseBadge
+                    size="xs"
+                    label={isFreeCasePrice(current.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                  />
                 )}
                 {isAngola && (
                   <span className="text-[11px] font-mono font-bold uppercase text-emerald-400">
@@ -574,8 +577,11 @@ export const ArchiveHoverListView: React.FC<ArchiveModeCommonProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <CategoryBadge category={item.category} size="xs" />
                     <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
-                    {isFreeCasePrice(item.priceKz) && (
-                      <FreeCaseBadge size="xs" label="GRÁTIS" />
+                    {isPromotionalCase(item) && (
+                      <FreeCaseBadge
+                        size="xs"
+                        label={isFreeCasePrice(item.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                      />
                     )}
                     <span
                       className={`text-[10px] font-mono uppercase tracking-wider ${
@@ -865,8 +871,11 @@ export const ArchiveModernGridView: React.FC<ArchiveModeCommonProps> = ({
                   {item.caseNumber}
                 </span>
                 <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
-                {isFreeCasePrice(item.priceKz) && (
-                  <FreeCaseBadge size="xs" label="GRÁTIS" />
+                {isPromotionalCase(item) && (
+                  <FreeCaseBadge
+                    size="xs"
+                    label={isFreeCasePrice(item.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                  />
                 )}
               </div>
 
@@ -1023,8 +1032,11 @@ export const ArchiveMagazineGridView: React.FC<ArchiveModeCommonProps> = ({
                     <span className="font-bold tracking-widest uppercase text-red-400">
                       {item.caseNumber}
                     </span>
-                    {isFreeCasePrice(item.priceKz) && (
-                      <FreeCaseBadge size="xs" label="GRÁTIS" />
+                    {isPromotionalCase(item) && (
+                      <FreeCaseBadge
+                        size="xs"
+                        label={isFreeCasePrice(item.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                      />
                     )}
                   </span>
                   <span className={isAngola ? 'text-emerald-400 font-bold' : 'text-stone-300'}>
@@ -1118,8 +1130,11 @@ export const ArchiveImmersiveGridView: React.FC<ArchiveModeCommonProps> = ({
                   {item.caseNumber}
                 </span>
                 <DifficultyPlate difficulty={item.difficulty} size="xs" showLevelBars />
-                {isFreeCasePrice(item.priceKz) && (
-                  <FreeCaseBadge size="xs" label="GRÁTIS" />
+                {isPromotionalCase(item) && (
+                  <FreeCaseBadge
+                    size="xs"
+                    label={isFreeCasePrice(item.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                  />
                 )}
               </div>
 
@@ -1357,8 +1372,11 @@ export const ArchiveCompactListView: React.FC<ArchiveCompactListViewProps> = ({
                       <span className={isAngola ? 'text-emerald-400 font-bold' : 'text-stone-400'}>
                         {item.countryRegion || 'Internacional'}
                       </span>
-                      {isFreeCasePrice(item.priceKz) && (
-                        <FreeCaseBadge size="xs" label="GRÁTIS" />
+                      {isPromotionalCase(item) && (
+                        <FreeCaseBadge
+                          size="xs"
+                          label={isFreeCasePrice(item.priceKz) ? 'GRÁTIS' : 'PROMOCIONAL'}
+                        />
                       )}
                     </div>
 

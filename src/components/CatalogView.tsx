@@ -19,7 +19,8 @@ import {
   RotateCcw,
   Check,
   Layers,
-  Gauge
+  Gauge,
+  Gift
 } from 'lucide-react';
 import { useVisitorMarks } from '../services/visitorProgress';
 import { isCasePubliclyVisible } from '../utils/schedule';
@@ -37,7 +38,7 @@ import {
 import { getCategoryStyle, getCaseVictims, getDifficultyCardStyle, normalizeCaseCategory } from '../utils/caseStyles';
 import { CurrencySelector } from './CurrencyControls';
 import { useCurrency } from '../context/CurrencyContext';
-import { CURRENCY_MAP, isFreeCasePrice } from '../utils/currency';
+import { CURRENCY_MAP, isPromotionalCase } from '../utils/currency';
 import { analyticsService } from '../services/analyticsService';
 
 const ARCHIVE_DRAWER_IMG = '/assets/aistudio/archive_folders_drawer.jpg';
@@ -198,9 +199,8 @@ const BASE_CATEGORIES: string[] = [...CASE_CATEGORIES];
 
 interface CatalogViewProps {
   cases: ColdCaseItem[];
+  freeCases?: ColdCaseItem[];
   onSelectCase: (caseId: string) => void;
-  initialFreeOnly?: boolean;
-  onFreeOnlySynced?: () => void;
 }
 
 function extractCaseYears(c: ColdCaseItem): string[] {
@@ -246,9 +246,8 @@ function compareCaseNumbers(aNumStr: string, bNumStr: string): number {
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   cases,
-  onSelectCase,
-  initialFreeOnly = false,
-  onFreeOnlySynced
+  freeCases = [],
+  onSelectCase
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -257,16 +256,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
   const [selectedMarkFilter, setSelectedMarkFilter] = useState<'all' | 'unplayed' | 'wishlist' | 'played'>('all');
-  const [onlyFreeCases, setOnlyFreeCases] = useState<boolean>(initialFreeOnly);
   const [sortBy, setSortBy] = useState<ArchiveSortOption>('recent');
-
-  useEffect(() => {
-    if (initialFreeOnly) {
-      setOnlyFreeCases(true);
-      setCurrentPage(1);
-      onFreeOnlySynced?.();
-    }
-  }, [initialFreeOnly, onFreeOnlySynced]);
   const [viewMode, setViewMode] = useState<ArchiveViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -279,16 +269,29 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return 'folder-grid';
   });
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [angolaPage, setAngolaPage] = useState<number>(1);
+  const [intlPage, setIntlPage] = useState<number>(1);
+  const [freeCurrentPage, setFreeCurrentPage] = useState<number>(1);
   const gridTopRef = useRef<HTMLDivElement>(null);
+  const angolaSectionRef = useRef<HTMLElement>(null);
+  const intlSectionRef = useRef<HTMLElement>(null);
+  const freeSectionTopRef = useRef<HTMLElement>(null);
   const modeStripRef = useRef<HTMLDivElement>(null);
 
   const { marks, toggleMark, playedCount, wishlistCount } = useVisitorMarks();
   const { currency } = useCurrency();
   const activeCurrencyMeta = CURRENCY_MAP[currency];
 
+  const resetAllPages = () => {
+    setCurrentPage(1);
+    setAngolaPage(1);
+    setIntlPage(1);
+    setFreeCurrentPage(1);
+  };
+
   const handleViewModeChange = (nextMode: ArchiveViewMode) => {
     setViewMode(nextMode);
-    setCurrentPage(1);
+    resetAllPages();
     try {
       localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
     } catch {
@@ -305,13 +308,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   };
 
   const publishedCases = useMemo(() => {
-    return cases.filter((c) => isCasePubliclyVisible(c));
+    return cases.filter((c) => isCasePubliclyVisible(c) && !isPromotionalCase(c));
   }, [cases]);
 
-  const freeCasesCount = useMemo(
-    () => publishedCases.filter((c) => isFreeCasePrice(c.priceKz)).length,
-    [publishedCases]
-  );
+  const visibleFreeCases = useMemo(() => {
+    return freeCases.filter((c) => isCasePubliclyVisible(c) && isPromotionalCase(c));
+  }, [freeCases]);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>(BASE_CATEGORIES);
@@ -365,6 +367,20 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       color: getCategoryStyle(cat).color
     }));
   }, [availableCategories, publishedCases]);
+
+  const freeCompactCategoryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    visibleFreeCases.forEach((c) => {
+      const normCat = normalizeCaseCategory(c.category);
+      counts.set(normCat, (counts.get(normCat) || 0) + 1);
+    });
+    return availableCategories.map((cat) => ({
+      value: cat,
+      label: cat,
+      count: counts.get(cat) || 0,
+      color: getCategoryStyle(cat).color
+    }));
+  }, [availableCategories, visibleFreeCases]);
 
   const categoryOptions = useMemo<DropdownOption[]>(() => {
     return [
@@ -435,154 +451,159 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     [activeCurrencyMeta.symbol]
   );
 
-  const filteredCases = useMemo(() => {
+  const filterAndSortList = useMemo(() => {
     const nowMs = Date.now();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
     const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
     const currentYearStr = String(new Date().getFullYear());
 
-    return publishedCases
-      .filter((c) => {
-        if (searchQuery.trim()) {
-          const q = searchQuery.trim().toLowerCase();
-          const searchableFields = [
-            c.title,
-            c.subtitle,
-            c.caseNumber,
-            ...getCaseVictims(c).flatMap((v) => [
-              v.name,
-              v.occupation,
-              v.location,
-              v.circumstances,
-              v.crimeDate
-            ]),
-            c.shortSummary,
-            c.fullDescription,
-            c.location,
-            c.countryRegion,
-            c.category,
-            c.crimeDate,
-            c.difficulty,
-            getDifficultyCardStyle(c.difficulty).level === 2 ? 'normal' : ''
-          ];
-          const matches = searchableFields.some((field) =>
-            (field || '').toLowerCase().includes(q)
-          );
-          if (!matches) {
+    return (sourceList: ColdCaseItem[]) =>
+      sourceList
+        .filter((c) => {
+          if (searchQuery.trim()) {
+            const q = searchQuery.trim().toLowerCase();
+            const searchableFields = [
+              c.title,
+              c.subtitle,
+              c.caseNumber,
+              ...getCaseVictims(c).flatMap((v) => [
+                v.name,
+                v.occupation,
+                v.location,
+                v.circumstances,
+                v.crimeDate
+              ]),
+              c.shortSummary,
+              c.fullDescription,
+              c.location,
+              c.countryRegion,
+              c.category,
+              c.crimeDate,
+              c.difficulty,
+              getDifficultyCardStyle(c.difficulty).level === 2 ? 'normal' : ''
+            ];
+            const matches = searchableFields.some((field) =>
+              (field || '').toLowerCase().includes(q)
+            );
+            if (!matches) {
+              return false;
+            }
+          }
+
+          if (selectedRegion !== 'all') {
+            const countryLower = (c.countryRegion || '').trim().toLowerCase();
+            const isAngola = countryLower.includes('angola');
+            if (selectedRegion === 'angola' && !isAngola) return false;
+            if (selectedRegion === 'internacional' && isAngola) return false;
+            if (selectedRegion.startsWith('region:')) {
+              const targetRegion = selectedRegion.slice('region:'.length).toLowerCase();
+              if (countryLower !== targetRegion) return false;
+            }
+          }
+
+          if (selectedCategory !== 'all' && normalizeCaseCategory(c.category) !== selectedCategory) {
             return false;
           }
-        }
 
-        if (selectedRegion !== 'all') {
-          const countryLower = (c.countryRegion || '').trim().toLowerCase();
-          const isAngola = countryLower.includes('angola');
-          if (selectedRegion === 'angola' && !isAngola) return false;
-          if (selectedRegion === 'internacional' && isAngola) return false;
-          if (selectedRegion.startsWith('region:')) {
-            const targetRegion = selectedRegion.slice('region:'.length).toLowerCase();
-            if (countryLower !== targetRegion) return false;
-          }
-        }
-
-        if (selectedCategory !== 'all' && normalizeCaseCategory(c.category) !== selectedCategory) {
-          return false;
-        }
-
-        if (selectedDifficulty !== 'all') {
-          const targetLevel = DIFFICULTY_LEVEL_MAP[selectedDifficulty];
-          if (targetLevel && getDifficultyCardStyle(c.difficulty).level !== targetLevel) {
-            return false;
-          }
-        }
-
-        if (selectedDateFilter !== 'all') {
-          if (selectedDateFilter === 'last-30') {
-            const createdMs = new Date(c.createdAt).getTime();
-            if (Number.isNaN(createdMs) || nowMs - createdMs > thirtyDaysMs) {
-              return false;
-            }
-          } else if (selectedDateFilter === 'last-90') {
-            const createdMs = new Date(c.createdAt).getTime();
-            if (Number.isNaN(createdMs) || nowMs - createdMs > ninetyDaysMs) {
-              return false;
-            }
-          } else if (selectedDateFilter === 'this-year') {
-            const caseYears = extractCaseYears(c);
-            if (!caseYears.includes(currentYearStr)) {
-              return false;
-            }
-          } else if (selectedDateFilter.startsWith('year:')) {
-            const targetYear = selectedDateFilter.slice('year:'.length);
-            const caseYears = extractCaseYears(c);
-            if (!caseYears.includes(targetYear)) {
+          if (selectedDifficulty !== 'all') {
+            const targetLevel = DIFFICULTY_LEVEL_MAP[selectedDifficulty];
+            if (targetLevel && getDifficultyCardStyle(c.difficulty).level !== targetLevel) {
               return false;
             }
           }
-        }
 
-        if (selectedMarkFilter !== 'all') {
-          const mark = marks[c.id];
-          if (selectedMarkFilter === 'played' && mark !== 'played') return false;
-          if (selectedMarkFilter === 'wishlist' && mark !== 'wishlist') return false;
-          if (selectedMarkFilter === 'unplayed' && mark === 'played') return false;
-        }
+          if (selectedDateFilter !== 'all') {
+            if (selectedDateFilter === 'last-30') {
+              const createdMs = new Date(c.createdAt).getTime();
+              if (Number.isNaN(createdMs) || nowMs - createdMs > thirtyDaysMs) {
+                return false;
+              }
+            } else if (selectedDateFilter === 'last-90') {
+              const createdMs = new Date(c.createdAt).getTime();
+              if (Number.isNaN(createdMs) || nowMs - createdMs > ninetyDaysMs) {
+                return false;
+              }
+            } else if (selectedDateFilter === 'this-year') {
+              const caseYears = extractCaseYears(c);
+              if (!caseYears.includes(currentYearStr)) {
+                return false;
+              }
+            } else if (selectedDateFilter.startsWith('year:')) {
+              const targetYear = selectedDateFilter.slice('year:'.length);
+              const caseYears = extractCaseYears(c);
+              if (!caseYears.includes(targetYear)) {
+                return false;
+              }
+            }
+          }
 
-        if (onlyFreeCases && !isFreeCasePrice(c.priceKz)) {
-          return false;
-        }
+          if (selectedMarkFilter !== 'all') {
+            const mark = marks[c.id];
+            if (selectedMarkFilter === 'played' && mark !== 'played') return false;
+            if (selectedMarkFilter === 'wishlist' && mark !== 'wishlist') return false;
+            if (selectedMarkFilter === 'unplayed' && mark === 'played') return false;
+          }
 
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'oldest') {
-          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        }
-        if (sortBy === 'case-asc') {
-          const cmp = compareCaseNumbers(a.caseNumber, b.caseNumber);
-          if (cmp !== 0) return cmp;
-        }
-        if (sortBy === 'case-desc') {
-          const cmp = compareCaseNumbers(b.caseNumber, a.caseNumber);
-          if (cmp !== 0) return cmp;
-        }
-        if (sortBy === 'difficulty-desc') {
-          const levelDiff =
-            getDifficultyCardStyle(b.difficulty).level -
-            getDifficultyCardStyle(a.difficulty).level;
-          if (levelDiff !== 0) return levelDiff;
-        }
-        if (sortBy === 'difficulty-asc') {
-          const levelDiff =
-            getDifficultyCardStyle(a.difficulty).level -
-            getDifficultyCardStyle(b.difficulty).level;
-          if (levelDiff !== 0) return levelDiff;
-        }
-        if (sortBy === 'price-asc') {
-          return a.priceKz - b.priceKz;
-        }
-        if (sortBy === 'price-desc') {
-          return b.priceKz - a.priceKz;
-        }
-        if (sortBy === 'rating') {
-          const ratingDiff = (b.ratingAverage || 0) - (a.ratingAverage || 0);
-          if (ratingDiff !== 0) return ratingDiff;
-          const countDiff = (b.ratingCount || 0) - (a.ratingCount || 0);
-          if (countDiff !== 0) return countDiff;
-        }
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
+          return true;
+        })
+        .sort((a, b) => {
+          if (sortBy === 'oldest') {
+            return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+          }
+          if (sortBy === 'case-asc') {
+            const cmp = compareCaseNumbers(a.caseNumber, b.caseNumber);
+            if (cmp !== 0) return cmp;
+          }
+          if (sortBy === 'case-desc') {
+            const cmp = compareCaseNumbers(b.caseNumber, a.caseNumber);
+            if (cmp !== 0) return cmp;
+          }
+          if (sortBy === 'difficulty-desc') {
+            const levelDiff =
+              getDifficultyCardStyle(b.difficulty).level -
+              getDifficultyCardStyle(a.difficulty).level;
+            if (levelDiff !== 0) return levelDiff;
+          }
+          if (sortBy === 'difficulty-asc') {
+            const levelDiff =
+              getDifficultyCardStyle(a.difficulty).level -
+              getDifficultyCardStyle(b.difficulty).level;
+            if (levelDiff !== 0) return levelDiff;
+          }
+          if (sortBy === 'price-asc') {
+            return a.priceKz - b.priceKz;
+          }
+          if (sortBy === 'price-desc') {
+            return b.priceKz - a.priceKz;
+          }
+          if (sortBy === 'rating') {
+            const ratingDiff = (b.ratingAverage || 0) - (a.ratingAverage || 0);
+            if (ratingDiff !== 0) return ratingDiff;
+            const countDiff = (b.ratingCount || 0) - (a.ratingCount || 0);
+            if (countDiff !== 0) return countDiff;
+          }
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
   }, [
-    publishedCases,
     searchQuery,
     selectedCategory,
     selectedDifficulty,
     selectedRegion,
     selectedDateFilter,
     selectedMarkFilter,
-    onlyFreeCases,
     marks,
     sortBy
   ]);
+
+  const filteredCases = useMemo(
+    () => filterAndSortList(publishedCases),
+    [filterAndSortList, publishedCases]
+  );
+
+  const filteredFreeCases = useMemo(
+    () => filterAndSortList(visibleFreeCases),
+    [filterAndSortList, visibleFreeCases]
+  );
 
   const angolaCasesAll = useMemo(
     () => filteredCases.filter((c) => (c.countryRegion || '').toLowerCase().includes('angola')),
@@ -618,13 +639,36 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const startIndex = (safePage - 1) * pageSize;
   const paginatedCases = orderedCases.slice(startIndex, startIndex + pageSize);
 
-  const pageAngolaCases = useMemo(
-    () => paginatedCases.filter((c) => (c.countryRegion || '').toLowerCase().includes('angola')),
-    [paginatedCases]
+  const freePageSize = useMemo(() => {
+    if (viewMode === 'magazine-grid' || viewMode === 'immersive-grid') return 8;
+    if (viewMode === 'compact-list') return 10;
+    return 6;
+  }, [viewMode]);
+
+  const freeTotalPages = Math.max(1, Math.ceil(filteredFreeCases.length / freePageSize));
+  const safeFreePage = Math.min(Math.max(1, freeCurrentPage), freeTotalPages);
+  const freeStartIndex = (safeFreePage - 1) * freePageSize;
+  const paginatedFreeCases = filteredFreeCases.slice(
+    freeStartIndex,
+    freeStartIndex + freePageSize
   );
+  const freeShowingFrom = filteredFreeCases.length === 0 ? 0 : freeStartIndex + 1;
+  const freeShowingTo = Math.min(freeStartIndex + freePageSize, filteredFreeCases.length);
+
+  const angolaTotalPages = Math.max(1, Math.ceil(angolaCasesAll.length / pageSize));
+  const safeAngolaPage = Math.min(Math.max(1, angolaPage), angolaTotalPages);
+  const angolaStartIndex = (safeAngolaPage - 1) * pageSize;
+  const pageAngolaCases = useMemo(
+    () => angolaCasesAll.slice(angolaStartIndex, angolaStartIndex + pageSize),
+    [angolaCasesAll, angolaStartIndex, pageSize]
+  );
+
+  const intlTotalPages = Math.max(1, Math.ceil(internationalCasesAll.length / pageSize));
+  const safeIntlPage = Math.min(Math.max(1, intlPage), intlTotalPages);
+  const intlStartIndex = (safeIntlPage - 1) * pageSize;
   const pageInternationalCases = useMemo(
-    () => paginatedCases.filter((c) => !(c.countryRegion || '').toLowerCase().includes('angola')),
-    [paginatedCases]
+    () => internationalCasesAll.slice(intlStartIndex, intlStartIndex + pageSize),
+    [internationalCasesAll, intlStartIndex, pageSize]
   );
 
   const hasActiveFilters =
@@ -634,7 +678,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     selectedRegion !== 'all' ||
     selectedDateFilter !== 'all' ||
     selectedMarkFilter !== 'all' ||
-    onlyFreeCases ||
     sortBy !== 'recent';
 
   const handleResetFilters = () => {
@@ -645,21 +688,38 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setSelectedRegion('all');
     setSelectedDateFilter('all');
     setSelectedMarkFilter('all');
-    setOnlyFreeCases(false);
     setSortBy('recent');
-    setCurrentPage(1);
+    resetAllPages();
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSearchQuery(searchInput);
-    setCurrentPage(1);
+    resetAllPages();
   };
 
   const handlePageChange = (nextPage: number) => {
     const clamped = Math.min(Math.max(1, nextPage), totalPages);
     setCurrentPage(clamped);
     gridTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleAngolaPageChange = (nextPage: number) => {
+    const clamped = Math.min(Math.max(1, nextPage), angolaTotalPages);
+    setAngolaPage(clamped);
+    angolaSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleIntlPageChange = (nextPage: number) => {
+    const clamped = Math.min(Math.max(1, nextPage), intlTotalPages);
+    setIntlPage(clamped);
+    intlSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleFreePageChange = (nextPage: number) => {
+    const clamped = Math.min(Math.max(1, nextPage), freeTotalPages);
+    setFreeCurrentPage(clamped);
+    freeSectionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const newCasesAlertUrl = `https://wa.me/244942957433?text=${encodeURIComponent(
@@ -796,7 +856,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     const val = e.target.value;
                     setSearchInput(val);
                     setSearchQuery(val);
-                    setCurrentPage(1);
+                    resetAllPages();
                   }}
                   placeholder="Pesquisar por nome do caso, local ou vítima..."
                   aria-label="Pesquisar por nome do caso, local ou vítima"
@@ -820,7 +880,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 options={categoryOptions}
                 onChange={(val) => {
                   setSelectedCategory(val);
-                  setCurrentPage(1);
+                  resetAllPages();
                 }}
                 ariaLabel="Filtrar por categoria de crime"
                 isActiveFilter={selectedCategory !== 'all'}
@@ -832,7 +892,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 options={difficultyOptions}
                 onChange={(val) => {
                   setSelectedDifficulty(val);
-                  setCurrentPage(1);
+                  resetAllPages();
                 }}
                 ariaLabel="Filtrar por nível de dificuldade"
                 isActiveFilter={selectedDifficulty !== 'all'}
@@ -844,7 +904,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 options={regionOptions}
                 onChange={(val) => {
                   setSelectedRegion(val);
-                  setCurrentPage(1);
+                  resetAllPages();
                 }}
                 ariaLabel="Filtrar por região"
                 isActiveFilter={selectedRegion !== 'all'}
@@ -856,7 +916,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 options={dateOptions}
                 onChange={(val) => {
                   setSelectedDateFilter(val);
-                  setCurrentPage(1);
+                  resetAllPages();
                 }}
                 ariaLabel="Filtrar por data"
                 isActiveFilter={selectedDateFilter !== 'all'}
@@ -868,7 +928,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 options={sortOptions}
                 onChange={(val) => {
                   setSortBy(val as ArchiveSortOption);
-                  setCurrentPage(1);
+                  resetAllPages();
                 }}
                 ariaLabel="Ordenar casos"
                 alignRight
@@ -889,7 +949,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <button
               onClick={() => {
                 setSelectedMarkFilter('all');
-                setCurrentPage(1);
+                resetAllPages();
               }}
               type="button"
               className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
@@ -903,7 +963,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <button
               onClick={() => {
                 setSelectedMarkFilter('unplayed');
-                setCurrentPage(1);
+                resetAllPages();
               }}
               type="button"
               className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
@@ -917,7 +977,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <button
               onClick={() => {
                 setSelectedMarkFilter('wishlist');
-                setCurrentPage(1);
+                resetAllPages();
               }}
               type="button"
               className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
@@ -932,7 +992,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <button
               onClick={() => {
                 setSelectedMarkFilter('played');
-                setCurrentPage(1);
+                resetAllPages();
               }}
               type="button"
               className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
@@ -944,26 +1004,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               <CheckCheck className="w-3 h-3" />
               <span>Já Jogados ({playedCount})</span>
             </button>
-
-            {freeCasesCount > 0 && (
-              <button
-                onClick={() => {
-                  analyticsService.trackClick('catalog_free_filter');
-                  setOnlyFreeCases((prev) => !prev);
-                  setCurrentPage(1);
-                }}
-                type="button"
-                aria-pressed={onlyFreeCases}
-                className={`px-3 py-1.5 rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  onlyFreeCases
-                    ? 'border-emerald-500 text-white bg-emerald-700 font-bold shadow-[0_0_14px_rgba(16,185,129,0.28)]'
-                    : 'border-emerald-800/70 bg-emerald-950/25 text-emerald-300 hover:bg-emerald-950/50 hover:border-emerald-600'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" aria-hidden="true" />
-                <span>Grátis ({freeCasesCount})</span>
-              </button>
-            )}
 
             {hasActiveFilters && (
               <button
@@ -1110,9 +1150,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               }}
             />
           ) : showDualSections ? (
-            <div className="space-y-10">
+            <div className="space-y-12">
               {pageAngolaCases.length > 0 && (
-                <section className="space-y-4">
+                <section ref={angolaSectionRef} className="space-y-4">
                   <div className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-800/80 pb-3">
                     <div className="flex items-center gap-2.5">
                       <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1126,11 +1166,59 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </div>
 
                   {renderGridCases(pageAngolaCases)}
+
+                  {angolaTotalPages > 1 && (
+                    <div className="pt-3 flex flex-wrap items-center justify-between gap-3 font-mono border-t border-stone-800/60">
+                      <span className="text-xs text-stone-400 tabular-nums">
+                        Mostrando{' '}
+                        <strong className="text-[#F2EFE9]">
+                          {angolaStartIndex + 1} –{' '}
+                          {Math.min(angolaStartIndex + pageSize, angolaCasesAll.length)}
+                        </strong>{' '}
+                        de <strong className="text-[#F2EFE9]">{angolaCasesAll.length}</strong> casos nacionais
+                      </span>
+                      <nav aria-label="Paginação dos casos em Angola" className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAngolaPageChange(safeAngolaPage - 1)}
+                          disabled={safeAngolaPage <= 1}
+                          aria-label="Página anterior de Angola"
+                          className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        {Array.from({ length: angolaTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                          <button
+                            key={pageNum}
+                            type="button"
+                            onClick={() => handleAngolaPageChange(pageNum)}
+                            aria-current={pageNum === safeAngolaPage ? 'page' : undefined}
+                            className={`w-9 h-9 rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                              pageNum === safeAngolaPage
+                                ? 'bg-red-700 border-red-600 text-white shadow-[0_4px_14px_rgba(185,28,28,0.35)]'
+                                : 'bg-[#111216] border-stone-800 text-stone-300 hover:border-stone-600 hover:text-white'
+                            }`}
+                          >
+                            {pageNum}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleAngolaPageChange(safeAngolaPage + 1)}
+                          disabled={safeAngolaPage >= angolaTotalPages}
+                          aria-label="Página seguinte de Angola"
+                          className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </nav>
+                    </div>
+                  )}
                 </section>
               )}
 
               {pageInternationalCases.length > 0 && (
-                <section className="space-y-4">
+                <section ref={intlSectionRef} className="space-y-4">
                   <div className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-800/80 pb-3">
                     <div className="flex items-center gap-2.5">
                       <Globe2 className="w-4 h-4 text-red-400 shrink-0" />
@@ -1144,6 +1232,54 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </div>
 
                   {renderGridCases(pageInternationalCases)}
+
+                  {intlTotalPages > 1 && (
+                    <div className="pt-3 flex flex-wrap items-center justify-between gap-3 font-mono border-t border-stone-800/60">
+                      <span className="text-xs text-stone-400 tabular-nums">
+                        Mostrando{' '}
+                        <strong className="text-[#F2EFE9]">
+                          {intlStartIndex + 1} –{' '}
+                          {Math.min(intlStartIndex + pageSize, internationalCasesAll.length)}
+                        </strong>{' '}
+                        de <strong className="text-[#F2EFE9]">{internationalCasesAll.length}</strong> casos internacionais
+                      </span>
+                      <nav aria-label="Paginação dos arquivos internacionais" className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleIntlPageChange(safeIntlPage - 1)}
+                          disabled={safeIntlPage <= 1}
+                          aria-label="Página anterior dos arquivos internacionais"
+                          className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        {Array.from({ length: intlTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                          <button
+                            key={pageNum}
+                            type="button"
+                            onClick={() => handleIntlPageChange(pageNum)}
+                            aria-current={pageNum === safeIntlPage ? 'page' : undefined}
+                            className={`w-9 h-9 rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                              pageNum === safeIntlPage
+                                ? 'bg-red-700 border-red-600 text-white shadow-[0_4px_14px_rgba(185,28,28,0.35)]'
+                                : 'bg-[#111216] border-stone-800 text-stone-300 hover:border-stone-600 hover:text-white'
+                            }`}
+                          >
+                            {pageNum}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleIntlPageChange(safeIntlPage + 1)}
+                          disabled={safeIntlPage >= intlTotalPages}
+                          aria-label="Página seguinte dos arquivos internacionais"
+                          className="w-9 h-9 rounded-lg border border-stone-800 bg-[#111216] hover:border-stone-600 disabled:opacity-40 disabled:cursor-not-allowed text-stone-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </nav>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
@@ -1211,6 +1347,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   A apresentar <strong className="text-[#F2EFE9]">{orderedCases.length}</strong>{' '}
                   {orderedCases.length === 1 ? 'caso no carrossel' : 'casos no carrossel'}
                 </span>
+              ) : showDualSections && viewMode !== 'hover-list' && viewMode !== 'compact-list' ? (
+                <span>
+                  Total nos arquivos:{' '}
+                  <strong className="text-[#F2EFE9]">{orderedCases.length}</strong>{' '}
+                  {orderedCases.length === 1 ? 'caso' : 'casos'} ({angolaCasesAll.length} Angola ·{' '}
+                  {internationalCasesAll.length} Internacionais)
+                </span>
               ) : (
                 <span>
                   Mostrando <strong className="text-[#F2EFE9]">{showingFrom} – {showingTo}</strong> de{' '}
@@ -1220,7 +1363,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               )}
             </div>
 
-            {viewMode !== 'carousel' && (
+            {viewMode !== 'carousel' &&
+              !(showDualSections && viewMode !== 'hover-list' && viewMode !== 'compact-list') && (
               <nav aria-label="Paginação do arquivo" className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -1272,6 +1416,154 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* SECÇÃO TOTALMENTE SEPARADA: CASOS PROMOCIONAIS (SEMPRE EM ÚLTIMO, COM PAGINAÇÃO PRÓPRIA) */}
+      {visibleFreeCases.length > 0 && (
+        <section
+          ref={freeSectionTopRef}
+          aria-labelledby="catalog-promo-cases-heading"
+          className="mt-16 pt-12 pb-6 border-t border-emerald-900/55 bg-gradient-to-b from-[#09100E] via-[#0B0D11] to-[#08080B]"
+        >
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 space-y-8">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-emerald-900/50 pb-5">
+              <div className="flex items-start gap-3.5 max-w-2xl">
+                <div className="w-12 h-12 rounded-xl bg-emerald-950/70 border border-emerald-700/50 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_8px_22px_rgba(16,185,129,0.14)]">
+                  <Gift className="w-6 h-6 text-emerald-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-[0.22em] text-emerald-400">
+                    Edição Promocional · Grátis ou Valor Especial
+                  </div>
+                  <h2
+                    id="catalog-promo-cases-heading"
+                    className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9] tracking-tight"
+                  >
+                    Casos Promocionais{' '}
+                    <span className="text-emerald-400 font-mono text-lg sm:text-xl tabular-nums">
+                      ({filteredFreeCases.length})
+                    </span>
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
+                    Investigações promocionais completamente separadas dos arquivos normais acima. Inclui edições gratuitas ou com valor promocional especial.
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-xs font-mono text-emerald-300/85 tabular-nums whitespace-nowrap">
+                {visibleFreeCases.length}{' '}
+                {visibleFreeCases.length === 1 ? 'caso promocional disponível' : 'casos promocionais disponíveis'}
+              </span>
+            </div>
+
+            {filteredFreeCases.length > 0 ? (
+              <>
+                {viewMode === 'hover-list' ? (
+                  <ArchiveHoverListView
+                    cases={paginatedFreeCases}
+                    onSelectCase={handleSelectCaseCard}
+                    marks={marks}
+                    onToggleMark={toggleMark}
+                  />
+                ) : viewMode === 'compact-list' ? (
+                  <ArchiveCompactListView
+                    cases={paginatedFreeCases}
+                    onSelectCase={handleSelectCaseCard}
+                    marks={marks}
+                    onToggleMark={toggleMark}
+                    allPublishedCount={visibleFreeCases.length}
+                    categoryFilterOptions={freeCompactCategoryOptions}
+                    selectedCategory={selectedCategory}
+                    onSelectCategory={(cat) => {
+                      setSelectedCategory(cat);
+                      resetAllPages();
+                    }}
+                    selectedDifficulty={selectedDifficulty}
+                    onSelectDifficulty={(diff) => {
+                      setSelectedDifficulty(diff);
+                      resetAllPages();
+                    }}
+                    onClearAdvancedFilters={() => {
+                      setSelectedCategory('all');
+                      setSelectedDifficulty('all');
+                      resetAllPages();
+                    }}
+                  />
+                ) : (
+                  renderGridCases(paginatedFreeCases)
+                )}
+
+                {/* Paginação Independente dos Casos Promocionais */}
+                <div className="pt-4 border-t border-emerald-900/45 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
+                  <div className="flex items-center gap-2.5 text-xs text-stone-400 tabular-nums">
+                    <div className="w-7 h-7 rounded-md bg-[#0C1713] border border-emerald-900/60 flex items-center justify-center shrink-0">
+                      <List className="w-3.5 h-3.5 text-emerald-400" />
+                    </div>
+                    <span>
+                      Mostrando{' '}
+                      <strong className="text-emerald-200">
+                        {freeShowingFrom} – {freeShowingTo}
+                      </strong>{' '}
+                      de <strong className="text-[#F2EFE9]">{filteredFreeCases.length}</strong>{' '}
+                      {filteredFreeCases.length === 1 ? 'caso promocional' : 'casos promocionais'}
+                    </span>
+                  </div>
+
+                  <nav aria-label="Paginação dos casos promocionais" className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleFreePageChange(safeFreePage - 1)}
+                      disabled={safeFreePage <= 1}
+                      aria-label="Página anterior dos casos promocionais"
+                      className="w-9 h-9 rounded-lg border border-emerald-900/70 bg-[#0C1713] hover:border-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+
+                    {Array.from({ length: freeTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => handleFreePageChange(pageNum)}
+                        aria-current={pageNum === safeFreePage ? 'page' : undefined}
+                        className={`w-9 h-9 rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                          pageNum === safeFreePage
+                            ? 'bg-emerald-700 border-emerald-500 text-white shadow-[0_4px_14px_rgba(16,185,129,0.28)]'
+                            : 'bg-[#0C1713] border-emerald-900/70 text-emerald-200 hover:border-emerald-500 hover:text-white'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={() => handleFreePageChange(safeFreePage + 1)}
+                      disabled={safeFreePage >= freeTotalPages}
+                      aria-label="Página seguinte dos casos promocionais"
+                      className="w-9 h-9 rounded-lg border border-emerald-900/70 bg-[#0C1713] hover:border-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </nav>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl border border-emerald-900/45 bg-[#0C1210] p-10 text-center space-y-3">
+                <p className="text-xs sm:text-sm font-mono text-stone-400">
+                  Nenhum caso promocional corresponde aos filtros actualmente aplicados.
+                </p>
+                <button
+                  onClick={handleResetFilters}
+                  type="button"
+                  className="px-4 py-2 rounded-lg border border-emerald-700/80 text-emerald-300 hover:bg-emerald-800 hover:text-white text-xs font-mono font-bold uppercase transition-colors cursor-pointer"
+                >
+                  Limpar Filtros
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

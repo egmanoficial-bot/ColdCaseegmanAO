@@ -61,7 +61,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
     },
     {
       q: 'A solução fica visível logo no início do PDF?',
-      a: 'Não. A solução está separada no Envelope Selado #03 na última página, para ser consultada apenas depois de preencher a folha de dedução.'
+      a: 'Não. A solução está separada no último envelope (Envelope Selado) na secção final, para ser consultada apenas depois de preencher a folha de dedução.'
     },
     {
       q: 'Existem casos gratuitos para experimentar?',
@@ -221,7 +221,7 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
           </div>
         </section>
 
-        {/* 3. A DINÂMICA DOS 3 ENVELOPES */}
+        {/* 3. A DINÂMICA DOS ENVELOPES */}
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="space-y-1.5">
@@ -232,12 +232,12 @@ export const HowItWorksView: React.FC<HowItWorksViewProps> = ({ onExploreCatalog
                 </span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9] tracking-tight uppercase">
-                A DINÂMICA DOS 3 ENVELOPES
+                A DINÂMICA DOS ENVELOPES
               </h2>
             </div>
 
             <p className="text-xs font-mono text-stone-400">
-              Estrutura sequencial sem spoilers antecipados.
+              Estrutura sequencial sem spoilers; o número de envelopes varia consoante a complexidade do caso.
             </p>
           </div>
 

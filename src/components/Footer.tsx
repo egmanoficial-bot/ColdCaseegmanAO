@@ -102,7 +102,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>Crime Night a Dois (Casais)</li>
               <li>Investigador Solitário</li>
               <li>Equipas até 4 Jogadores</li>
-              <li>Dinâmica de 3 Envelopes</li>
+              <li>Dinâmica por Envelopes</li>
             </ul>
           </div>
 

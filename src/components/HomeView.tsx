@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ColdCaseItem } from '../types/case';
 import {
   ArrowRight,
@@ -19,6 +19,7 @@ import { SafeImage } from './SafeImage';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers } from '../utils/caseStyles';
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
+import { isFreeCasePrice, isPromotionalCase } from '../utils/currency';
 import { HeroNoirAnimatedBackdrop } from './HeroNoirAnimatedBackdrop';
 import { analyticsService } from '../services/analyticsService';
 import simpleImmersiveDeskImg from '../assets/images/simple_immersive_desk_1796628524328.jpg';
@@ -30,7 +31,6 @@ interface HomeViewProps {
   latestCases: ColdCaseItem[];
   onSelectCase: (caseId: string) => void;
   onExploreCatalog: () => void;
-  onExploreFreeCases?: () => void;
   onHowItWorks: () => void;
 }
 
@@ -41,7 +41,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   latestCases,
   onSelectCase,
   onExploreCatalog,
-  onExploreFreeCases,
   onHowItWorks
 }) => {
   const { marks, toggleMark } = useVisitorMarks();
@@ -52,7 +51,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       : featuredCase
       ? [featuredCase]
       : []
-  ).slice(0, 3);
+  )
+    .filter((c) => !isPromotionalCase(c))
+    .slice(0, 3);
 
   const [activeFeaturedIndex, setActiveFeaturedIndex] = useState(0);
 
@@ -82,23 +83,99 @@ export const HomeView: React.FC<HomeViewProps> = ({
     );
   };
 
-  // Casos exibidos na grelha de pastas físicas da página inicial
-  const nonHighlightedPool = latestCases.filter(
-    (c) =>
-      !activeFeaturedList.some((f) => f.id === c.id) &&
-      !freeCases.some((fc) => fc.id === c.id)
-  );
-  const nonFeaturedPool = latestCases.filter(
+  // Carrossel horizontal deslizável e navegável por setas para Casos Promocionais
+  const freeTrackRef = useRef<HTMLDivElement>(null);
+  const freeDragStateRef = useRef<{
+    isDown: boolean;
+    startX: number;
+    startScrollLeft: number;
+    moved: boolean;
+  }>({ isDown: false, startX: 0, startScrollLeft: 0, moved: false });
+  const suppressFreeClickRef = useRef(false);
+  const [freeCanScrollLeft, setFreeCanScrollLeft] = useState(false);
+  const [freeCanScrollRight, setFreeCanScrollRight] = useState(false);
+  const [freeScrollRatio, setFreeScrollRatio] = useState(0);
+  const [freeThumbWidthPct, setFreeThumbWidthPct] = useState(100);
+
+  const syncFreeScrollState = useCallback(() => {
+    const el = freeTrackRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setFreeCanScrollLeft(el.scrollLeft > 4);
+    setFreeCanScrollRight(el.scrollLeft < maxScroll - 4);
+    if (el.scrollWidth > 0) {
+      const visiblePct = Math.min(100, Math.max(18, (el.clientWidth / el.scrollWidth) * 100));
+      setFreeThumbWidthPct(visiblePct);
+    }
+    setFreeScrollRatio(maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollLeft / maxScroll)) : 0);
+  }, []);
+
+  useEffect(() => {
+    syncFreeScrollState();
+    const handleResize = () => syncFreeScrollState();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [freeCases.length, syncFreeScrollState]);
+
+  const handleScrollFree = (direction: 'left' | 'right') => {
+    const el = freeTrackRef.current;
+    if (!el) return;
+    const firstSlide = el.firstElementChild as HTMLElement | null;
+    const step = firstSlide ? firstSlide.offsetWidth + 24 : Math.max(280, Math.round(el.clientWidth * 0.8));
+    el.scrollBy({
+      left: direction === 'left' ? -step : step,
+      behavior: 'smooth'
+    });
+  };
+
+  const handleFreePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const el = freeTrackRef.current;
+    if (!el) return;
+    freeDragStateRef.current = {
+      isDown: true,
+      startX: e.clientX,
+      startScrollLeft: el.scrollLeft,
+      moved: false
+    };
+    suppressFreeClickRef.current = false;
+  };
+
+  const handleFreePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = freeDragStateRef.current;
+    if (!drag.isDown || e.pointerType !== 'mouse') return;
+    const el = freeTrackRef.current;
+    if (!el) return;
+    const deltaX = e.clientX - drag.startX;
+    if (Math.abs(deltaX) > 6) {
+      drag.moved = true;
+      suppressFreeClickRef.current = true;
+      el.scrollLeft = drag.startScrollLeft - deltaX;
+    }
+  };
+
+  const handleFreePointerEnd = () => {
+    const drag = freeDragStateRef.current;
+    if (!drag.isDown) return;
+    drag.isDown = false;
+    if (drag.moved) {
+      window.setTimeout(() => {
+        suppressFreeClickRef.current = false;
+      }, 120);
+    }
+  };
+
+  // Casos exibidos na grelha de pastas físicas da página inicial (estritamente casos normais)
+  const paidLatestCases = latestCases.filter((c) => !isPromotionalCase(c));
+  const nonFeaturedPaidPool = paidLatestCases.filter(
     (c) => !activeFeaturedList.some((f) => f.id === c.id)
   );
   const showcaseCases = (
-    nonHighlightedPool.length >= 3
-      ? nonHighlightedPool
-      : nonFeaturedPool.length >= 3
-      ? nonFeaturedPool
-      : currentFeatured
-      ? latestCases.filter((c) => c.id !== currentFeatured.id)
-      : latestCases
+    nonFeaturedPaidPool.length >= 3
+      ? nonFeaturedPaidPool
+      : nonFeaturedPaidPool.length > 0
+      ? nonFeaturedPaidPool
+      : paidLatestCases
   ).slice(0, 3);
 
   return (
@@ -246,7 +323,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <span className="text-stone-300 mt-1 block">Álibis, CCTV e vestígios</span>
               </div>
               <div className="pt-2">
-                <span className="text-red-500 font-bold block">03. ENVELOPE #03</span>
+                <span className="text-red-500 font-bold block">03. ÚLTIMO ENVELOPE</span>
                 <span className="text-stone-300 mt-1 block">Veredicto oficial lacrado</span>
               </div>
             </div>
@@ -504,37 +581,58 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* 4.5 EDIÇÃO ABERTA · CASOS GRATUITOS (DESTAQUE PRÓPRIO SEM PAGAMENTO) */}
+      {/* 4.5 EDIÇÃO PROMOCIONAL · CASOS PROMOCIONAIS (GRÁTIS OU VALOR ESPECIAL) */}
       {freeCases.length > 0 && (
         <section className="border-b border-emerald-900/45 bg-gradient-to-b from-[#09100E] via-[#0B0D11] to-[#08080B]">
           <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14 py-14 lg:py-16 space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-emerald-900/50 pb-5">
               <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.22em] text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
-                  <span>Edição Aberta ao Público · 0 Kz</span>
+                <div className="text-xs font-mono font-bold uppercase tracking-[0.22em] text-emerald-400">
+                  Edição Promocional · Oferta Especial
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-cinzel font-bold text-[#F2EFE9]">
-                  {freeCases.length === 1 ? 'Caso Gratuito em Destaque' : 'Casos Gratuitos em Destaque'}
+                  {freeCases.length === 1 ? 'Caso Promocional' : 'Casos Promocionais'}
                 </h2>
                 <p className="text-xs sm:text-sm text-stone-400 max-w-2xl">
-                  Investigação completa sem pagamento — experimente a dinâmica dos 3 envelopes gratuitamente e solicite o PDF pelo WhatsApp.
+                  Investigações selecionadas em campanha promocional — gratuitas ou com valor especial. Deslize para explorar e solicite o dossiê completo pelo WhatsApp.
                 </p>
               </div>
 
-              <button
-                onClick={onExploreFreeCases || onExploreCatalog}
-                type="button"
-                className="text-xs font-mono text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <span>Ver no arquivo completo</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {freeCases.length > 1 && (
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-xs font-mono text-emerald-300/85 tabular-nums hidden sm:inline whitespace-nowrap">
+                    {freeCases.length} casos promocionais · deslize para ver todos
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleScrollFree('left')}
+                      disabled={!freeCanScrollLeft}
+                      type="button"
+                      aria-label="Ver casos promocionais anteriores"
+                      title="Anterior"
+                      className="w-10 h-10 border border-emerald-800/70 bg-[#0C1713] hover:border-emerald-500 hover:bg-emerald-950/60 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-100 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleScrollFree('right')}
+                      disabled={!freeCanScrollRight}
+                      type="button"
+                      aria-label="Ver próximos casos promocionais"
+                      title="Seguinte"
+                      className="w-10 h-10 border border-emerald-800/70 bg-[#0C1713] hover:border-emerald-500 hover:bg-emerald-950/60 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-100 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {freeCases.length === 1 ? (() => {
               const freeItem = freeCases[0];
               const isAngolaFree = (freeItem.countryRegion || '').toLowerCase().includes('angola');
+              const isItemFree = isFreeCasePrice(freeItem.priceKz);
               return (
                 <article
                   onClick={() => {
@@ -556,13 +654,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       {freeItem.caseNumber}
                     </div>
                     <div className="absolute top-3 right-3">
-                      <FreeCaseBadge size="sm" label="ACESSO GRATUITO" />
+                      <FreeCaseBadge
+                        size="sm"
+                        label={isItemFree ? 'GRÁTIS' : 'PROMOCIONAL'}
+                      />
                     </div>
                     <div
                       aria-hidden="true"
                       className="absolute bottom-3 right-3 px-2.5 py-0.5 border-2 border-emerald-700 bg-[#D7E8DF]/95 text-emerald-950 font-mono font-black text-[10px] tracking-[0.2em] uppercase -rotate-6 shadow"
                     >
-                      EDIÇÃO GRÁTIS
+                      {isItemFree ? 'EDIÇÃO GRÁTIS' : 'PROMOCIONAL'}
                     </div>
                   </div>
 
@@ -637,10 +738,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             Valor PDF
                           </span>
                           <div className="flex items-center gap-2">
-                            <FreeCaseBadge size="sm" label="GRÁTIS" />
-                            <span className="text-xs font-mono text-emerald-400 font-bold tabular-nums">
-                              0 Kz
-                            </span>
+                            {isItemFree ? (
+                              <>
+                                <FreeCaseBadge size="sm" label="GRÁTIS" />
+                                <span className="text-xs font-mono text-emerald-400 font-bold tabular-nums">
+                                  0 Kz
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <FreeCaseBadge size="xs" label="PROMOCIONAL" />
+                                <CurrencyPrice
+                                  priceKz={freeItem.priceKz}
+                                  amountClassName="text-base font-cinzel font-bold text-white"
+                                  symbolClassName="text-xs font-mono font-bold text-emerald-400"
+                                />
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -654,7 +768,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         type="button"
                         className="inline-flex items-center gap-2.5 px-6 py-3 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_6px_22px_rgba(5,150,105,0.3)]"
                       >
-                        <span>Investigar Grátis</span>
+                        <span>{isItemFree ? 'Investigar Grátis' : 'Ver Promocional'}</span>
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
@@ -662,23 +776,57 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </article>
               );
             })() : (
-              <div
-                className={`grid grid-cols-1 gap-7 ${
-                  freeCases.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
-                }`}
-              >
-                {freeCases.slice(0, 3).map((fc) => (
-                  <CaseFolderCard
-                    key={fc.id}
-                    caseItem={fc}
-                    onSelect={(id) => {
-                      analyticsService.trackClick('home_free_case');
-                      onSelectCase(id);
-                    }}
-                    mark={marks[fc.id] || null}
-                    onToggleMark={toggleMark}
-                  />
-                ))}
+              <div className="space-y-4">
+                <div
+                  ref={freeTrackRef}
+                  onScroll={syncFreeScrollState}
+                  onPointerDown={handleFreePointerDown}
+                  onPointerMove={handleFreePointerMove}
+                  onPointerUp={handleFreePointerEnd}
+                  onPointerLeave={handleFreePointerEnd}
+                  onPointerCancel={handleFreePointerEnd}
+                  onDragStart={(e) => e.preventDefault()}
+                  className="flex gap-6 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-2 cursor-grab active:cursor-grabbing select-none"
+                >
+                  {freeCases.map((fc) => (
+                    <div
+                      key={fc.id}
+                      className={`shrink-0 snap-start ${
+                        freeCases.length === 2
+                          ? 'w-[88%] sm:w-[70%] md:w-[calc(50%-12px)]'
+                          : 'w-[86%] sm:w-[64%] md:w-[46%] lg:w-[31%]'
+                      }`}
+                    >
+                      <CaseFolderCard
+                        caseItem={fc}
+                        onSelect={(id) => {
+                          if (suppressFreeClickRef.current) return;
+                          analyticsService.trackClick('home_free_case');
+                          onSelectCase(id);
+                        }}
+                        mark={marks[fc.id] || null}
+                        onToggleMark={toggleMark}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {(freeCanScrollLeft || freeCanScrollRight) && (
+                  <div className="flex items-center justify-between gap-4 pt-1">
+                    <div className="flex-1 h-1 bg-stone-900 overflow-hidden" aria-hidden="true">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-150"
+                        style={{
+                          width: `${freeThumbWidthPct}%`,
+                          marginLeft: `${freeScrollRatio * (100 - freeThumbWidthPct)}%`
+                        }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono text-emerald-300/80 whitespace-nowrap sm:hidden">
+                      Deslize para o lado
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -13,7 +13,7 @@ import { authService } from './services/authService';
 import { ColdCaseItem, AdminUser, VisitorGoogleUser } from './types/case';
 import { Lock, CheckCircle2, ShieldAlert, Loader2, ShieldCheck } from 'lucide-react';
 import { CurrencyProvider } from './context/CurrencyContext';
-import { isFreeCasePrice } from './utils/currency';
+import { isPromotionalCase } from './utils/currency';
 import { formatScheduledDateTimePt } from './utils/schedule';
 import { analyticsService } from './services/analyticsService';
 
@@ -38,7 +38,6 @@ export default function App() {
   const [caseToEdit, setCaseToEdit] = useState<ColdCaseItem | null>(null);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [caseToPreview, setCaseToPreview] = useState<ColdCaseItem | null>(null);
-  const [openCatalogFreeOnly, setOpenCatalogFreeOnly] = useState(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -288,7 +287,22 @@ export default function App() {
     }
   };
 
-  const freePublicCases = publicCases.filter((c) => isFreeCasePrice(c.priceKz));
+  const promotionalPublicCases = publicCases.filter((c) => isPromotionalCase(c));
+  const homePromotionalCases = [...promotionalPublicCases].sort(
+    (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
+  );
+  const paidPublicCases = publicCases.filter((c) => !isPromotionalCase(c));
+  const paidFeaturedCases = featuredCases.filter((c) => !isPromotionalCase(c));
+  const effectiveFeaturedCases =
+    paidFeaturedCases.length > 0
+      ? paidFeaturedCases
+      : paidPublicCases.length > 0
+      ? [paidPublicCases[0]]
+      : [];
+  const effectiveFeaturedCase =
+    featuredCase && !isPromotionalCase(featuredCase)
+      ? featuredCase
+      : effectiveFeaturedCases[0] || null;
 
   const activeCaseForDetail = selectedCaseId
     ? publicCases.find((c) => c.id === selectedCaseId) ||
@@ -313,32 +327,27 @@ export default function App() {
         onGoogleLogin={handleNavbarGoogleLogin}
         onLogout={handleLogout}
         isLoggingIn={isLoggingIn}
-        caseCount={publicCases.length}
+        caseCount={paidPublicCases.length}
       />
 
       <main className="flex-1">
         {currentView === 'home' && (
           <HomeView
-            featuredCase={featuredCase}
-            featuredCases={featuredCases}
-            freeCases={freePublicCases}
-            latestCases={publicCases.slice(0, 6)}
+            featuredCase={effectiveFeaturedCase}
+            featuredCases={effectiveFeaturedCases}
+            freeCases={homePromotionalCases}
+            latestCases={paidPublicCases.slice(0, 9)}
             onSelectCase={handleSelectCase}
             onExploreCatalog={() => handleNavigate('catalog')}
-            onExploreFreeCases={() => {
-              setOpenCatalogFreeOnly(true);
-              handleNavigate('catalog');
-            }}
             onHowItWorks={() => handleNavigate('how-it-works')}
           />
         )}
 
         {currentView === 'catalog' && (
           <CatalogView
-            cases={publicCases}
+            cases={paidPublicCases}
+            freeCases={promotionalPublicCases}
             onSelectCase={handleSelectCase}
-            initialFreeOnly={openCatalogFreeOnly}
-            onFreeOnlySynced={() => setOpenCatalogFreeOnly(false)}
           />
         )}
 
@@ -347,7 +356,7 @@ export default function App() {
             <CaseDetailView
               key={activeCaseForDetail.id}
               caseItem={activeCaseForDetail}
-              allCases={publicCases}
+              allCases={paidPublicCases}
               onSelectCase={handleSelectCase}
               onBackToCatalog={handleBackToCatalog}
               onGoHome={() => handleNavigate('home')}

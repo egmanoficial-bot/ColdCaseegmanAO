@@ -222,6 +222,9 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       ? Math.max(0, Math.round(caseItemToEdit.priceKz))
       : 2500;
   const [isFreeCase, setIsFreeCase] = useState<boolean>(initialPriceKz === 0);
+  const [isPromotional, setIsPromotional] = useState<boolean>(
+    Boolean(caseItemToEdit?.isPromotional) || initialPriceKz === 0
+  );
   const [priceInput, setPriceInput] = useState<string>(
     initialPriceKz === 0 ? '' : String(initialPriceKz)
   );
@@ -727,6 +730,7 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       status: targetStatus,
       scheduledAt: targetStatus === 'AGENDADO' ? resolvedScheduledIso : null,
       featured,
+      isPromotional: isPromotional || isFreeCasePrice(resolvedPriceKz),
       coverImage,
       victim: primaryVictimFallback,
       victims: cleanedVictims,
@@ -1132,37 +1136,55 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                       Preço de Venda (Kz){' '}
                       <span className="text-[10px] font-normal text-stone-500">(Opcional)</span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isFreeCase) {
-                          setIsFreeCase(false);
-                          if (!priceInput.trim() || Number(priceInput) <= 0) {
-                            setPriceInput('2500');
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPromotional((prev) => !prev);
+                        }}
+                        aria-pressed={isPromotional || isFreeCase}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-bold uppercase border transition-colors cursor-pointer ${
+                          isPromotional || isFreeCase
+                            ? 'bg-emerald-800 border-emerald-500 text-white'
+                            : 'bg-[#111114] border-emerald-900/80 text-emerald-400 hover:bg-emerald-950/50'
+                        }`}
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>{isPromotional || isFreeCase ? 'Promocional Activo' : 'Caso Promocional'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isFreeCase) {
+                            setIsFreeCase(false);
+                            if (!priceInput.trim() || Number(priceInput) <= 0) {
+                              setPriceInput('2500');
+                            }
+                          } else {
+                            setIsFreeCase(true);
+                            setIsPromotional(true);
                           }
-                        } else {
-                          setIsFreeCase(true);
-                        }
-                      }}
-                      aria-pressed={isFreeCase}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-bold uppercase border transition-colors cursor-pointer ${
-                        isFreeCase
-                          ? 'bg-emerald-700 border-emerald-500 text-white'
-                          : 'bg-[#111114] border-emerald-800/70 text-emerald-400 hover:bg-emerald-950/50'
-                      }`}
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      <span>{isFreeCase ? 'Grátis Activo (0 Kz)' : 'Definir Grátis'}</span>
-                    </button>
+                        }}
+                        aria-pressed={isFreeCase}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-bold uppercase border transition-colors cursor-pointer ${
+                          isFreeCase
+                            ? 'bg-emerald-700 border-emerald-400 text-white'
+                            : 'bg-[#111114] border-stone-700 text-stone-300 hover:border-emerald-700 hover:text-emerald-300'
+                        }`}
+                      >
+                        <span>{isFreeCase ? 'Grátis (0 Kz)' : 'Definir 0 Kz'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {isFreeCase ? (
                     <div className="p-2.5 bg-emerald-950/35 border border-emerald-700/70 text-[11px] font-mono text-emerald-200 space-y-1">
                       <div className="font-bold text-emerald-300 uppercase">
-                        Caso Gratuito · 0 Kz
+                        Caso Promocional · Grátis (0 Kz)
                       </div>
                       <p className="text-[10px] text-emerald-200/80 leading-relaxed">
-                        Exibido com etiqueta <strong>GRÁTIS</strong> e destacado na secção de Casos Gratuitos na página inicial.
+                        Exibido na secção <strong>Casos Promocionais</strong> com etiqueta <strong>GRÁTIS</strong>. Para definir um valor promocional pago, clique em &ldquo;Grátis (0 Kz)&rdquo; acima e introduza o montante desejado.
                       </p>
                     </div>
                   ) : (
@@ -1177,9 +1199,10 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                             setPriceInput(val);
                             if (val.trim() === '0') {
                               setIsFreeCase(true);
+                              setIsPromotional(true);
                             }
                           }}
-                          placeholder="0 = Grátis (ou deixe vazio)"
+                          placeholder="0 = Grátis (ou valor promocional)"
                           className="w-full bg-[#111114] border border-stone-800 p-2 text-xs font-mono text-emerald-400 font-bold tabular-nums focus:outline-none focus:border-red-600"
                         />
                         {isAngolaRegion && resolvedPriceKz !== 2500 && (
@@ -1196,21 +1219,28 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                           </button>
                         )}
                       </div>
-                      <div className="text-[10px] font-mono text-stone-400 pt-0.5 tabular-nums">
+                      <div className="text-[10px] font-mono text-stone-400 pt-0.5 tabular-nums space-y-0.5">
                         {isFreeCasePrice(resolvedPriceKz) ? (
                           <span className="text-emerald-400 font-bold">
-                            Valor 0 / vazio: será publicado como CASO GRÁTIS (0 Kz)
+                            Valor 0 / vazio: será publicado como CASO PROMOCIONAL GRÁTIS (0 Kz)
                           </span>
                         ) : (
                           <>
-                            Conversão pública:{' '}
-                            <span className="text-[#F2EFE9] font-bold">
-                              {formatPriceParts(resolvedPriceKz, 'BRL').fullText}
-                            </span>{' '}
-                            ·{' '}
-                            <span className="text-[#F2EFE9] font-bold">
-                              {formatPriceParts(resolvedPriceKz, 'EUR').fullText}
-                            </span>
+                            <div>
+                              Conversão pública:{' '}
+                              <span className="text-[#F2EFE9] font-bold">
+                                {formatPriceParts(resolvedPriceKz, 'BRL').fullText}
+                              </span>{' '}
+                              ·{' '}
+                              <span className="text-[#F2EFE9] font-bold">
+                                {formatPriceParts(resolvedPriceKz, 'EUR').fullText}
+                              </span>
+                            </div>
+                            {isPromotional && (
+                              <div className="text-emerald-400 font-bold">
+                                Listado na secção Casos Promocionais com este valor especial.
+                              </div>
+                            )}
                           </>
                         )}
                       </div>
@@ -2477,18 +2507,43 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                 </div>
               )}
 
-              <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-mono text-[#F2EFE9] font-bold">Incluir nos Destaques da Página Inicial (até 3)</div>
-                  <div className="text-[11px] font-mono text-stone-400">Exibe este caso no carrossel de destaques da página inicial</div>
+              {isPromotional || isFreeCasePrice(resolvedPriceKz) ? (
+                <div className="p-4 bg-[#0B1411] border border-emerald-800/70 rounded-lg flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-mono text-emerald-300 font-bold">
+                      Priorizar nos Casos Promocionais do Início
+                    </div>
+                    <div className="text-[11px] font-mono text-stone-300 leading-relaxed">
+                      Todos os casos promocionais publicados aparecem no carrossel <strong className="text-emerald-300">Casos Promocionais</strong> na aba Início e na secção separada no final do Arquivo. Marcar esta opção coloca este caso em primeiro lugar.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    aria-label="Priorizar nos Casos Promocionais do Início"
+                    className="w-5 h-5 accent-emerald-500 cursor-pointer shrink-0"
+                  />
                 </div>
-                <input
-                  type="checkbox"
-                  checked={featured}
-                  onChange={(e) => setFeatured(e.target.checked)}
-                  className="w-5 h-5 accent-red-600 cursor-pointer"
-                />
-              </div>
+              ) : (
+                <div className="p-4 bg-[#0A0A0C] border border-stone-800 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-mono text-[#F2EFE9] font-bold">
+                      Incluir nos Destaques da Página Inicial (até 3)
+                    </div>
+                    <div className="text-[11px] font-mono text-stone-400">
+                      Exibe este caso normal no carrossel principal de destaques da página inicial
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    aria-label="Incluir nos Destaques da Página Inicial"
+                    className="w-5 h-5 accent-red-600 cursor-pointer shrink-0"
+                  />
+                </div>
+              )}
 
               <div className="p-4 bg-[#0A0A0C] border border-stone-800 space-y-2 text-xs font-mono">
                 <span className="text-stone-300 font-bold uppercase block">Checklist de Prontidão:</span>

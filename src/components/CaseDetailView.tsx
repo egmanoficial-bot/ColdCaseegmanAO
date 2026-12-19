@@ -32,7 +32,7 @@ import { isCasePubliclyVisible } from '../utils/schedule';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
 import { useCurrency } from '../context/CurrencyContext';
-import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice } from '../utils/currency';
+import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice, isPromotionalCase } from '../utils/currency';
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
 import { analyticsService } from '../services/analyticsService';
 import { AnalyticsCaseTabKey } from '../types/analytics';
@@ -65,7 +65,9 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const currentMark = marks[caseItem.id] || null;
 
   const relatedCases = useMemo(() => {
-    const others = allCases.filter((c) => c.id !== caseItem.id && isCasePubliclyVisible(c));
+    const others = allCases.filter(
+      (c) => c.id !== caseItem.id && isCasePubliclyVisible(c) && !isPromotionalCase(c)
+    );
     if (others.length === 0) return [];
     return [...others]
       .sort((a, b) => {
@@ -862,10 +864,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                     Passo 03 · Investigação
                   </div>
                   <h3 className="text-sm font-cinzel font-bold text-[#F2EFE9]">
-                    Dinâmica de 3 Envelopes
+                    Dinâmica por Envelopes
                   </h3>
                   <p className="text-xs text-stone-300 leading-relaxed">
-                    Leia no telemóvel, tablet, computador ou imprima em A4. A solução oficial fica isolada no Envelope Selado #03 na última secção para ser aberta apenas após a sua dedução.
+                    Leia no telemóvel, tablet, computador ou imprima em A4. A solução oficial fica isolada no último envelope (Envelope Selado) para ser aberta apenas após a sua dedução.
                   </p>
                 </div>
               </div>

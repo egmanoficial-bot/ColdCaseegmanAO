@@ -19,7 +19,7 @@ import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, getCaseVictims } from '../../utils/caseStyles';
-import { isFreeCasePrice } from '../../utils/currency';
+import { isFreeCasePrice, isPromotionalCase } from '../../utils/currency';
 import {
   combineLocalDateAndTimeToIso,
   formatScheduledCountdownPt,
@@ -141,7 +141,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
-      if (selectedStatusFilter !== 'TODOS' && c.status !== selectedStatusFilter) {
+      if (selectedStatusFilter === 'PROMO') {
+        if (!isPromotionalCase(c)) return false;
+      } else if (selectedStatusFilter === 'PROMO_DESTAQUE') {
+        if (!isPromotionalCase(c) || !c.featured) return false;
+      } else if (selectedStatusFilter !== 'TODOS' && c.status !== selectedStatusFilter) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -168,12 +172,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const map = new Map<string, number>();
     let rank = 1;
     cases.forEach((c) => {
-      if (c.featured && rank <= 3) {
+      if (!isPromotionalCase(c) && c.featured && rank <= 3) {
         map.set(c.id, rank++);
       }
     });
     return map;
   }, [cases]);
+
+  const paidFeaturedCount = useMemo(
+    () => cases.filter((c) => !isPromotionalCase(c) && c.featured).length,
+    [cases]
+  );
+
+  const freeFeaturedCount = useMemo(
+    () => cases.filter((c) => isPromotionalCase(c) && c.featured).length,
+    [cases]
+  );
+
+  const freeTotalCount = useMemo(
+    () => cases.filter((c) => isPromotionalCase(c)).length,
+    [cases]
+  );
 
   const openScheduleModal = (caseItem: ColdCaseItem) => {
     const split = splitIsoToLocalDateAndTime(caseItem.scheduledAt);
@@ -226,14 +245,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleToggleFeatured = async (id: string) => {
     const res = await caseStorage.setFeaturedCase(id);
     if (res.limitReached) {
-      onNotify?.('Já existem 3 casos em destaque (máximo permitido). Remova um antes de adicionar outro.');
+      onNotify?.('Já existem 3 casos normais em destaque (máximo permitido). Remova um antes de adicionar outro.');
       return;
     }
-    onNotify?.(
-      res.featured
-        ? `Caso adicionado aos destaques (${res.count}/3).`
-        : 'Caso removido dos destaques da página inicial.'
-    );
+    if (res.isFree) {
+      onNotify?.(
+        res.featured
+          ? `Caso promocional priorizado no início do carrossel (${res.count} em destaque).`
+          : 'Destaque prioritário removido (o caso continua em Casos Promocionais).'
+      );
+    } else {
+      onNotify?.(
+        res.featured
+          ? `Caso adicionado aos destaques do Início (${res.count}/3).`
+          : 'Caso removido dos destaques da página inicial.'
+      );
+    }
     onCasesUpdated();
   };
 
@@ -513,42 +540,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-                {(['TODOS', 'PUBLICADO', 'AGENDADO', 'EM_REVISAO', 'RASCUNHO', 'ARQUIVADO'] as const).map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setSelectedStatusFilter(st)}
-                    type="button"
-                    className={`px-3 py-2 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer border ${
-                      selectedStatusFilter === st
-                        ? 'bg-red-700 text-white border-red-600 font-bold'
-                        : 'bg-[#0A0A0E] text-stone-400 hover:text-[#F2EFE9] border-stone-800 hover:border-stone-700'
-                    }`}
-                  >
-                    {st === 'TODOS'
-                      ? 'Todos os Casos'
-                      : st === 'PUBLICADO'
-                      ? 'Publicados'
-                      : st === 'AGENDADO'
-                      ? 'Agendados'
-                      : st === 'EM_REVISAO'
-                      ? 'Em Revisão'
-                      : st === 'RASCUNHO'
-                      ? 'Rascunhos'
-                      : 'Arquivados'}
-                  </button>
-                ))}
+                {(['TODOS', 'PUBLICADO', 'AGENDADO', 'EM_REVISAO', 'RASCUNHO', 'ARQUIVADO', 'PROMO', 'PROMO_DESTAQUE'] as const).map((st) => {
+                  const isPromoFilter = st === 'PROMO' || st === 'PROMO_DESTAQUE';
+                  return (
+                    <button
+                      key={st}
+                      onClick={() => setSelectedStatusFilter(st)}
+                      type="button"
+                      className={`px-3 py-2 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer border ${
+                        selectedStatusFilter === st
+                          ? isPromoFilter
+                            ? 'bg-emerald-700 text-white border-emerald-500 font-bold'
+                            : 'bg-red-700 text-white border-red-600 font-bold'
+                          : isPromoFilter
+                          ? 'bg-[#0A1210] text-emerald-300/90 hover:text-emerald-200 border-emerald-900/70 hover:border-emerald-700'
+                          : 'bg-[#0A0A0E] text-stone-400 hover:text-[#F2EFE9] border-stone-800 hover:border-stone-700'
+                      }`}
+                    >
+                      {st === 'TODOS'
+                        ? 'Todos os Casos'
+                        : st === 'PUBLICADO'
+                        ? 'Publicados'
+                        : st === 'AGENDADO'
+                        ? 'Agendados'
+                        : st === 'EM_REVISAO'
+                        ? 'Em Revisão'
+                        : st === 'RASCUNHO'
+                        ? 'Rascunhos'
+                        : st === 'ARQUIVADO'
+                        ? 'Arquivados'
+                        : st === 'PROMO'
+                        ? `Promocionais (${freeTotalCount})`
+                        : `Promoc. em Destaque (${freeFeaturedCount})`}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Lista de Casos */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs font-mono text-stone-400 px-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-stone-400 px-1 tabular-nums">
                 <span>
                   Inquéritos Registados: <strong className="text-[#F2EFE9]">{filteredCases.length}</strong>
                 </span>
-                <span>
-                  Vitrine Pública: <strong className="text-red-400">Apenas Publicados</strong>
-                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    Destaques Normais: <strong className="text-red-400">{paidFeaturedCount}/3</strong>
+                  </span>
+                  <span className="text-stone-700">·</span>
+                  <span>
+                    Promocionais Prioritários:{' '}
+                    <strong className="text-emerald-400">{freeFeaturedCount}</strong>
+                  </span>
+                </div>
               </div>
 
               {filteredCases.length === 0 ? (
@@ -581,12 +626,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="space-y-3.5">
                   {filteredCases.map((c) => {
                     const isAngola = (c.countryRegion || '').toLowerCase().includes('angola');
+                    const isPromoRow = isPromotionalCase(c);
                     return (
                       <div
                         key={c.id}
                         className={`rounded-xl border p-5 sm:p-6 transition-colors ${
                           c.featured
-                            ? 'bg-[#141216] border-red-700/60 shadow-[0_8px_24px_rgba(185,28,28,0.08)]'
+                            ? isPromoRow
+                              ? 'bg-[#0E1613] border-emerald-700/65 shadow-[0_8px_24px_rgba(16,185,129,0.08)]'
+                              : 'bg-[#141216] border-red-700/60 shadow-[0_8px_24px_rgba(185,28,28,0.08)]'
                             : 'bg-[#111216] border-stone-800/90 hover:border-stone-700'
                         }`}
                       >
@@ -607,8 +655,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </span>
                               )}
                               {c.featured && (
-                                <span className="absolute top-1.5 left-1.5 rounded bg-red-600 text-white text-[9px] font-bold px-1.5 py-0.5 uppercase font-mono shadow">
-                                  Destaque #{featuredRankMap.get(c.id) || '·'}
+                                <span
+                                  className={`absolute top-1.5 left-1.5 rounded text-white text-[9px] font-bold px-1.5 py-0.5 uppercase font-mono shadow ${
+                                    isPromoRow ? 'bg-emerald-600' : 'bg-red-600'
+                                  }`}
+                                >
+                                  {isPromoRow
+                                    ? 'Promoc. · 1º'
+                                    : `Destaque #${featuredRankMap.get(c.id) || '·'}`}
                                 </span>
                               )}
                             </div>
@@ -654,12 +708,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       <strong className="text-stone-200 truncate max-w-[180px]">{c.location}</strong>
                                     </span>
                                     <span className="text-stone-600">·</span>
-                                    <span className="tabular-nums">
+                                    <span className="tabular-nums inline-flex flex-wrap items-center gap-1.5">
                                       Preço:{' '}
                                       {isFreeCasePrice(c.priceKz) ? (
                                         <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 font-bold text-[11px]">
-                                          GRÁTIS · 0 Kz
+                                          PROMOCIONAL · GRÁTIS
                                         </span>
+                                      ) : isPromoRow ? (
+                                        <>
+                                          <strong className="text-emerald-300 font-bold">
+                                            {c.priceKz.toLocaleString('pt-AO')} Kz
+                                          </strong>
+                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 font-bold text-[10px] uppercase">
+                                            Promocional
+                                          </span>
+                                        </>
                                       ) : (
                                         <strong className="text-red-400 font-bold">
                                           {c.priceKz.toLocaleString('pt-AO')} Kz
@@ -757,22 +820,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               onClick={() => handleToggleFeatured(c.id)}
                               type="button"
                               title={
-                                c.featured
+                                isPromoRow
+                                  ? c.featured
+                                    ? 'Remover prioridade no início do carrossel Casos Promocionais'
+                                    : 'Colocar este caso promocional primeiro no carrossel do Início'
+                                  : c.featured
                                   ? `Remover dos destaques (Destaque #${featuredRankMap.get(c.id) || ''})`
                                   : 'Adicionar aos destaques da página inicial (até 3)'
                               }
                               aria-label={
-                                c.featured
+                                isPromoRow
+                                  ? c.featured
+                                    ? 'Remover prioridade promocional'
+                                    : 'Priorizar caso promocional no Início'
+                                  : c.featured
                                   ? 'Remover dos destaques'
                                   : 'Adicionar aos destaques da página inicial'
                               }
-                              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
-                                c.featured
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-mono font-bold transition-colors cursor-pointer ${
+                                isPromoRow
+                                  ? c.featured
+                                    ? 'bg-emerald-950/70 border-emerald-500 text-emerald-300'
+                                    : 'bg-[#0A0A0E] border-stone-800 text-stone-400 hover:text-emerald-300 hover:border-emerald-800'
+                                  : c.featured
                                   ? 'bg-red-950/60 border-red-600 text-red-400'
                                   : 'bg-[#0A0A0E] border-stone-800 text-stone-500 hover:text-red-400 hover:border-stone-700'
                               }`}
                             >
-                              <Star className={`w-4 h-4 ${c.featured ? 'fill-red-500 text-red-500' : ''}`} />
+                              <Star
+                                className={`w-4 h-4 shrink-0 ${
+                                  c.featured
+                                    ? isPromoRow
+                                      ? 'fill-emerald-400 text-emerald-400'
+                                      : 'fill-red-500 text-red-500'
+                                    : ''
+                                }`}
+                              />
+                              {isPromoRow && (
+                                <span className="hidden xl:inline whitespace-nowrap">
+                                  {c.featured ? 'Prioritário' : 'Destacar'}
+                                </span>
+                              )}
                             </button>
 
                             <button

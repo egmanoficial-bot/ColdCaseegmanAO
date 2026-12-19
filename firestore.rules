@@ -88,7 +88,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'caseNumber', 'title', 'subtitle', 'category', 'status',
-          'scheduledAt', 'publicFrom', 'featured',
+          'scheduledAt', 'publicFrom', 'featured', 'isPromotional',
           'coverImage', 'victim', 'victims', 'countryRegion', 'location', 'crimeDate',
           'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
           'playerCount', 'minPlayers', 'maxPlayers', 'priceKz', 'evidenceImages',
@@ -123,6 +123,7 @@ service cloud.firestore {
             && (!('publicFrom' in data) || data.publicFrom == null))
         )
         && data.featured is bool
+        && (!('isPromotional' in data) || data.isPromotional is bool)
         && data.coverImage is string && data.coverImage.size() <= 1000
         && isValidVictim(data.victim)
         && (!('victims' in data) || (

@@ -70,6 +70,7 @@ export interface ColdCaseItem {
   status: PublicationStatus;
   scheduledAt?: string | null;
   featured: boolean;
+  isPromotional?: boolean;
   coverImage: string;
   
   // Victim info (victim kept for backward compatibility; victims supports 0, 1 or N victims)
