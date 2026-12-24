@@ -122,6 +122,8 @@ export interface GameSolution {
 
 export type DetectiveGender = 'male' | 'female';
 
+export type InspectorVoiceAge = 'very_young' | 'young_adult' | 'adult' | 'senior';
+
 export type InspectorVoiceName =
   | 'Charon'
   | 'Orus'
@@ -138,6 +140,7 @@ export interface GameDetectiveProfile {
   objectPosition?: string;
   gender: DetectiveGender;
   voiceName: InspectorVoiceName;
+  voiceAge?: InspectorVoiceAge;
 }
 
 export interface CaseGameConfig {

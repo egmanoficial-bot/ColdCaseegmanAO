@@ -18,6 +18,7 @@ export interface InspectorCaseContext {
   mascotName: string;
   mascotTitle: string;
   mascotGender: DetectiveGender;
+  mascotVoiceAge: InspectorVoiceAge;
   currentStepIndex: number;
   highestUnlockedStepIndex: number;
   totalPlayableSteps: number;
@@ -59,11 +60,22 @@ export const ALLOWED_VOICES: ReadonlySet<InspectorVoiceName> = new Set([
   'Leda'
 ]);
 
+export type InspectorVoiceAge = 'very_young' | 'young_adult' | 'adult' | 'senior';
+
+export const ALLOWED_VOICE_AGES: ReadonlySet<InspectorVoiceAge> = new Set([
+  'very_young',
+  'young_adult',
+  'adult',
+  'senior'
+]);
+
 export const DEFAULT_INSPECTOR_VOICE: InspectorMaleVoice = 'Charon';
 export const DEFAULT_FEMALE_INSPECTOR_VOICE: InspectorFemaleVoice = 'Kore';
+export const DEFAULT_INSPECTOR_VOICE_AGE: InspectorVoiceAge = 'adult';
 
 const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
+const GEMINI_TTS_FALLBACK_MODEL = 'gemini-3.8-flash-lite-tts';
 
 // Canonical step index map for CASO Nº 000B ("A Página Virada")
 // Guarantees by code that no envelope beyond highestUnlockedStepIndex (and never A9/A10)
@@ -155,6 +167,41 @@ export function getGeminiLiveClient(): GoogleGenAI | null {
 
 export function normalizeDetectiveGender(raw: unknown): DetectiveGender {
   return raw === 'female' ? 'female' : 'male';
+}
+
+export function normalizeVoiceAge(raw: unknown): InspectorVoiceAge {
+  if (typeof raw === 'string' && ALLOWED_VOICE_AGES.has(raw as InspectorVoiceAge)) {
+    return raw as InspectorVoiceAge;
+  }
+  return DEFAULT_INSPECTOR_VOICE_AGE;
+}
+
+export function buildSpeechStyle(gender: DetectiveGender, voiceAge: InspectorVoiceAge): string {
+  if (gender === 'female') {
+    switch (voiceAge) {
+      case 'very_young':
+        return 'Voz feminina muito jovem (cerca de 19 a 22 anos), timbre leve, fresco, ágil e claro, ritmo um pouco mais rápido, energia curiosa de uma jovem inspetora estagiária a falar em português natural.';
+      case 'young_adult':
+        return 'Voz feminina jovem adulta (cerca de 24 a 30 anos), timbre nítido, equilibrado e moderno, dicção clara e ritmo natural, de uma detetive determinada a falar em português natural.';
+      case 'senior':
+        return 'Voz feminina mais velha / sénior (entre 62 e 72 anos), timbre envelhecido, ligeiramente rouco, trémulo e gasto pelo tempo, com sopro audível, pausas lentas e reflexivas, ritmo bem pausado e cansado de uma inspetora veterana perto da reforma a falar em português natural.';
+      case 'adult':
+      default:
+        return 'Voz feminina adulta madura (entre 35 e 46 anos), clara, serena, firme e com autoridade equilibrada de uma inspetora experiente de homicídios a falar em português natural.';
+    }
+  }
+
+  switch (voiceAge) {
+    case 'very_young':
+      return 'Voz masculina muito jovem (cerca de 18 a 22 anos), timbre mais leve, fresco, claro e ágil, ritmo um pouco mais rápido, energia atenta de um jovem investigador recruta a falar em português natural.';
+    case 'young_adult':
+      return 'Voz masculina jovem adulta (cerca de 24 a 30 anos), timbre limpo, firme e moderno, boa projeção e ritmo natural, de um detetive em início de carreira a falar em português natural.';
+    case 'senior':
+      return 'Voz masculina mais velha / sénior (entre 62 e 74 anos), timbre bem envelhecido, grave, rouco, áspero e ligeiramente falhado/trémulo pela idade, com respiração pesada suave, pausas lentas e cadência cansada mas experiente de um comissário reformado ou veterano de homicídios a falar em português natural.';
+    case 'adult':
+    default:
+      return 'Voz masculina adulta madura (entre 35 e 48 anos), grave, calma, firme e experiente de um inspetor de homicídios a falar em português natural com o colega.';
+  }
 }
 
 export function inferGenderFromVoice(voice: InspectorVoiceName): DetectiveGender {
@@ -298,6 +345,7 @@ export function sanitizeInspectorContext(rawBody: Record<string, unknown>): Insp
   const caseNumber = cleanText(rawBody.caseNumber, 40) || 'CASO Nº 000B';
   const caseTitle = cleanText(rawBody.caseTitle, 140) || 'A Página Virada';
   const mascotGender = normalizeDetectiveGender(rawBody.mascotGender);
+  const mascotVoiceAge = normalizeVoiceAge(rawBody.mascotVoiceAge);
   const defaultName = mascotGender === 'female' ? 'Inspetora Responsável' : 'Inspetor-Chefe';
   const mascotName = cleanText(rawBody.mascotName, 80) || defaultName;
   const mascotTitle = cleanText(rawBody.mascotTitle, 120) || 'Divisão de Homicídios';
@@ -333,6 +381,7 @@ export function sanitizeInspectorContext(rawBody: Record<string, unknown>): Insp
     mascotName,
     mascotTitle,
     mascotGender,
+    mascotVoiceAge,
     currentStepIndex: rawCurrentIdx,
     highestUnlockedStepIndex: clampedHighest,
     totalPlayableSteps,
@@ -380,17 +429,42 @@ export function buildInspectorSystemInstruction(
       : 'Todos os documentos de investigação foram abertos; apenas o envelope final de dedução e solução permanece lacrado.';
 
   const isFemale = ctx.mascotGender === 'female';
+  const voiceAge = normalizeVoiceAge(ctx.mascotVoiceAge);
+  const agePersona =
+    voiceAge === 'very_young'
+      ? isFemale
+        ? 'jovem inspetora de 19 a 22 anos, de voz leve, ágil e curiosa'
+        : 'jovem inspetor de 18 a 22 anos, de voz leve, ágil e atenta'
+      : voiceAge === 'young_adult'
+        ? isFemale
+          ? 'detetive jovem adulta de 24 a 30 anos, de voz nítida, clara e moderna'
+          : 'detetive jovem adulto de 24 a 30 anos, de voz limpa, firme e moderna'
+        : voiceAge === 'senior'
+          ? isFemale
+            ? 'inspetora sénior de mais de 62 anos, de voz gasta, levemente rouca e falhada, respiração suave e ritmo bem pausado e reflexivo'
+            : 'inspetor sénior de mais de 62 anos, de voz grave, rouca, cansada e levemente falhada pela idade, falando devagar com pausas reflexivas'
+          : isFemale
+            ? 'inspetora adulta madura (35 a 48 anos), de voz firme, serena e equilibrada'
+            : 'inspetor adulto maduro (35 a 48 anos), de voz calma, grave e firme';
+  const voiceCadence =
+    voiceAge === 'very_young'
+      ? 'fale com tom mais leve, enérgico e ritmo naturalmente mais vivo'
+      : voiceAge === 'young_adult'
+        ? 'fale com clareza, naturalidade e cadência equilibrada'
+        : voiceAge === 'senior'
+          ? 'fale mais devagar, com timbre rouco/envelhecido, leve sopro cansado e pausas curtas entre frases como alguém com mais de 60 anos e décadas de serviço'
+          : 'fale com tom maduro, calmo, pausado e envolvente';
   const toneLabel = isFemale ? 'feminino' : 'masculino';
   const roleDesc = isFemale
-    ? `a ${ctx.mascotName}, ${ctx.mascotTitle}, inspetora veterana de voz firme e serena`
-    : `o ${ctx.mascotName}, ${ctx.mascotTitle}, inspetor veterano de voz calma e firme`;
+    ? `a ${ctx.mascotName}, ${ctx.mascotTitle}, ${agePersona}`
+    : `o ${ctx.mascotName}, ${ctx.mascotTitle}, ${agePersona}`;
   const charRole = isFemale ? 'inspetora humana' : 'inspetor humano';
 
   const styleRules = isVoice
     ? `- Você está numa chamada de VOZ direta com o colega enquanto ele desfolha a pasta.
-- Fale em português natural (português europeu ou claro e neutro), tom ${toneLabel} calmo, maduro, pausado e envolvente.
+- Fale em português natural (português europeu ou claro e neutro), registo ${toneLabel}: ${voiceCadence}.
 - Seja breve e conversacional: responda normalmente em 1 a 3 frases curtas para não cansar o ouvido, sem usar markdown, asteriscos, listas com traços ou ler códigos técnicos longos de forma robótica.`
-    : `- Fale em português natural, direto, calmo e envolvente — como ${isFemale ? 'uma detetive veterana' : 'um detetive veterano'} a analisar a pasta lado a lado com o colega (o jogador).
+    : `- Fale em português natural, direto, calmo e envolvente — como ${agePersona} a analisar a pasta lado a lado com o colega (o jogador).
 - Seja conciso: responda normalmente em 2 a 5 frases curtas, sem listas enormes e sem linguagem robótica.`;
 
   return `Você é ${roleDesc} a investigar o processo "${ctx.caseNumber}: ${ctx.caseTitle}" lado a lado com o colega (o jogador).
@@ -510,7 +584,16 @@ export async function generateInspectorReply(
 
 export async function generateInspectorSpeech(
   rawBody: Record<string, unknown>
-): Promise<{ ok: true; audioBase64: string; mimeType: string; voice: InspectorVoiceName } | { ok: false; status: number; error: string }> {
+): Promise<
+  | {
+      ok: true;
+      audioBase64: string;
+      mimeType: string;
+      voice: InspectorVoiceName;
+      voiceAge: InspectorVoiceAge;
+    }
+  | { ok: false; status: number; error: string }
+> {
   const audioAi = getGeminiAudioClient();
   if (!audioAi) {
     return {
@@ -539,14 +622,12 @@ export async function generateInspectorSpeech(
       : undefined;
   const voice = normalizeInspectorVoice(rawBody.voice, requestedGender);
   const resolvedGender = requestedGender || inferGenderFromVoice(voice);
-  const speechStyle =
-    resolvedGender === 'female'
-      ? 'Voz feminina clara, madura, calma e firme de uma inspetora veterana de homicídios falando em português natural com o colega.'
-      : 'Voz masculina grave, madura, calma e firme de um inspetor veterano de homicídios falando em português natural com o colega.';
+  const voiceAge = normalizeVoiceAge(rawBody.voiceAge);
+  const speechStyle = buildSpeechStyle(resolvedGender, voiceAge);
 
-  try {
-    const interaction = await audioAi.interactions.create({
-      model: GEMINI_TTS_MODEL,
+  const synthesizeWithModel = async (model: string) => {
+    return audioAi.interactions.create({
+      model,
       input: [
         {
           type: 'text',
@@ -570,6 +651,22 @@ export async function generateInspectorSpeech(
       },
       store: false
     });
+  };
+
+  try {
+    let interaction;
+    try {
+      interaction = await synthesizeWithModel(GEMINI_TTS_MODEL);
+    } catch (primaryErr) {
+      const pStatus = (primaryErr as { status?: number })?.status;
+      const pMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      if (pStatus === 404 || pMsg.toLowerCase().includes('not found') || pMsg.toLowerCase().includes('unsupported')) {
+        console.warn('Primary TTS model unavailable, falling back to lite:', pMsg.slice(0, 160));
+        interaction = await synthesizeWithModel(GEMINI_TTS_FALLBACK_MODEL);
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const audio = interaction.output_audio;
     if (!audio?.data) {
@@ -584,7 +681,8 @@ export async function generateInspectorSpeech(
       ok: true,
       audioBase64: audio.data,
       mimeType: audio.mime_type || 'audio/wav',
-      voice
+      voice,
+      voiceAge
     };
   } catch (err) {
     const statusRaw = (err as { status?: number })?.status;

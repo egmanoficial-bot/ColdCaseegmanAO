@@ -19,6 +19,7 @@ import {
   GameSuspectEntry,
   InspectorVoiceName
 } from '../types/game';
+import { normalizeVoiceAge } from './inspectorVoice';
 import {
   createPaginaViradaDefaultGame,
   isPaginaViradaCase
@@ -212,7 +213,8 @@ function sanitizeDetectives(raw: unknown): GameDetectiveProfile[] {
           'Divisão de Homicídios · Arquivo Central',
         photoUrl: String(d.photoUrl ?? '').trim().slice(0, 1000),
         gender,
-        voiceName: validVoice
+        voiceName: validVoice,
+        voiceAge: normalizeVoiceAge(d.voiceAge)
       };
       if (typeof d.objectPosition === 'string' && d.objectPosition.trim()) {
         profile.objectPosition = d.objectPosition.trim().slice(0, 40);

@@ -12,6 +12,7 @@ import {
   DEFAULT_MASCOT_IMAGE_URL,
   DEFAULT_MASCOT_OBJECT_POSITION
 } from '../data/paginaViradaGame';
+import { DEFAULT_INSPECTOR_VOICE_AGE, normalizeVoiceAge } from '../services/inspectorVoice';
 
 export interface GameDraftInput {
   clientCaseId: string;
@@ -76,7 +77,8 @@ function normalizeDetectiveProfiles(draft: GameDraftInput): GameDetectiveProfile
         photoUrl,
         objectPosition: (d.photoUrl || '').trim() ? '50% 20%' : DEFAULT_MASCOT_OBJECT_POSITION,
         gender,
-        voiceName
+        voiceName,
+        voiceAge: normalizeVoiceAge(d.voiceAge)
       };
     });
   }
@@ -94,7 +96,8 @@ function normalizeDetectiveProfiles(draft: GameDraftInput): GameDetectiveProfile
         ? '50% 20%'
         : DEFAULT_MASCOT_OBJECT_POSITION,
       gender: 'male',
-      voiceName: 'Charon'
+      voiceName: 'Charon',
+      voiceAge: DEFAULT_INSPECTOR_VOICE_AGE
     }
   ];
 }

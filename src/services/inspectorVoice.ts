@@ -34,12 +34,68 @@ export function getDefaultVoiceForGender(gender: DetectiveGender): InspectorVoic
   return gender === 'female' ? 'Kore' : 'Charon';
 }
 
+export type InspectorVoiceAge = 'very_young' | 'young_adult' | 'adult' | 'senior';
+
+export interface VoiceAgeOptionItem {
+  id: InspectorVoiceAge;
+  step: number;
+  label: string;
+  shortLabel: string;
+  ageRange: string;
+  description: string;
+}
+
+export const INSPECTOR_VOICE_AGE_OPTIONS: ReadonlyArray<VoiceAgeOptionItem> = [
+  {
+    id: 'very_young',
+    step: 1,
+    label: 'Muito Jovem (18–22 anos)',
+    shortLabel: 'Muito Jovem',
+    ageRange: '18–22 anos',
+    description: 'Leve, ágil e juvenil'
+  },
+  {
+    id: 'young_adult',
+    step: 2,
+    label: 'Jovem Adulto (23–30 anos)',
+    shortLabel: 'Jovem Adulto',
+    ageRange: '23–30 anos',
+    description: 'Nítida, firme e moderna'
+  },
+  {
+    id: 'adult',
+    step: 3,
+    label: 'Adulto / Maduro (35–48 anos)',
+    shortLabel: 'Adulto',
+    ageRange: '35–48 anos',
+    description: 'Experiente e equilibrada'
+  },
+  {
+    id: 'senior',
+    step: 4,
+    label: 'Mais Velho / Sénior (60+ anos)',
+    shortLabel: 'Mais Velho',
+    ageRange: '60+ anos',
+    description: 'Rouca, pausada e veterana'
+  }
+];
+
+export const DEFAULT_INSPECTOR_VOICE_AGE: InspectorVoiceAge = 'adult';
+
+export function normalizeVoiceAge(raw?: unknown): InspectorVoiceAge {
+  if (raw === 'very_young' || raw === 'young_adult' || raw === 'adult' || raw === 'senior') {
+    return raw;
+  }
+  return DEFAULT_INSPECTOR_VOICE_AGE;
+}
+
 export interface InspectorCasePayload {
   caseNumber: string;
   caseTitle: string;
   mascotName: string;
   mascotTitle: string;
   mascotGender?: DetectiveGender;
+  mascotVoiceAge?: InspectorVoiceAge;
   currentStepIndex: number;
   highestUnlockedStepIndex: number;
   totalPlayableSteps: number;
@@ -141,7 +197,11 @@ export class InspectorLiveVoiceClient {
     this.muted = muted;
   }
 
-  public async connect(context: InspectorCasePayload, voice: InspectorVoiceName): Promise<void> {
+  public async connect(
+    context: InspectorCasePayload,
+    voice: InspectorVoiceName,
+    voiceAge: InspectorVoiceAge = DEFAULT_INSPECTOR_VOICE_AGE
+  ): Promise<void> {
     if (this.destroyed) return;
     this.callbacks.onStatusChange('connecting');
 
@@ -212,6 +272,7 @@ export class InspectorLiveVoiceClient {
         JSON.stringify({
           type: 'init',
           voice,
+          voiceAge,
           context
         })
       );
@@ -459,7 +520,8 @@ export class InspectorLiveVoiceClient {
 export async function requestInspectorTtsAudio(
   text: string,
   voice: InspectorVoiceName,
-  gender?: DetectiveGender
+  gender?: DetectiveGender,
+  voiceAge: InspectorVoiceAge = DEFAULT_INSPECTOR_VOICE_AGE
 ): Promise<string> {
   const resp = await fetch('/api/game/inspector-tts', {
     method: 'POST',
@@ -467,7 +529,7 @@ export async function requestInspectorTtsAudio(
       'Content-Type': 'application/json',
       'X-Requested-With': 'XMLHttpRequest'
     },
-    body: JSON.stringify({ text, voice, gender })
+    body: JSON.stringify({ text, voice, gender, voiceAge })
   });
   const contentType = (resp.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {

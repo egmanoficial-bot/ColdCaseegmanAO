@@ -39,10 +39,10 @@ import {
 } from '../../services/caseGameStorage';
 import {
   getDefaultVoiceForGender,
-  getVoiceOptionsForGender,
   InspectorCasePayload,
   InspectorLiveVoiceClient,
   LiveVoiceStatus,
+  normalizeVoiceAge,
   requestInspectorTtsAudio
 } from '../../services/inspectorVoice';
 import { SafeImage } from '../SafeImage';
@@ -155,37 +155,10 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
   const safeDetectiveIdx =
     activeDetectiveIndex < availableDetectives.length ? activeDetectiveIndex : 0;
   const activeDetective = availableDetectives[safeDetectiveIdx];
-  const activeVoiceOptions = useMemo(
-    () => getVoiceOptionsForGender(activeDetective.gender),
-    [activeDetective.gender]
-  );
-
-  // Voice settings & state (matches active detective's gender)
-  const [voiceName, setVoiceName] = useState<InspectorVoiceName>(() => {
-    const initialDet =
-      Array.isArray(game.detectives) && game.detectives.length > 0
-        ? game.detectives[0]
-        : null;
-    if (initialDet?.voiceName) return initialDet.voiceName;
-    try {
-      const saved = localStorage.getItem('coldcase_inspector_voice');
-      if (saved === 'Charon' || saved === 'Orus' || saved === 'Fenrir') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'Charon';
-  });
-
-  // Sync voice when switching detective or when game config updates
-  useEffect(() => {
-    const allowedIds = new Set(activeVoiceOptions.map((o) => o.id));
-    if (activeDetective.voiceName && allowedIds.has(activeDetective.voiceName)) {
-      setVoiceName(activeDetective.voiceName);
-    } else if (!allowedIds.has(voiceName)) {
-      setVoiceName(getDefaultVoiceForGender(activeDetective.gender));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDetective.id, activeDetective.gender, activeDetective.voiceName]);
+  // Voice, gender, and age timbre are configured exclusively by the administrator
+  const voiceName: InspectorVoiceName =
+    activeDetective.voiceName || getDefaultVoiceForGender(activeDetective.gender);
+  const activeVoiceAge = normalizeVoiceAge(activeDetective.voiceAge);
   const [autoReadSpeech, setAutoReadSpeech] = useState<boolean>(() => {
     try {
       return localStorage.getItem('coldcase_inspector_autoread') === '1';
@@ -476,14 +449,6 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('coldcase_inspector_voice', voiceName);
-    } catch {
-      // ignore
-    }
-  }, [voiceName]);
-
   const handleSelectDetective = useCallback(
     (idx: number) => {
       if (idx === safeDetectiveIdx || idx < 0 || idx >= availableDetectives.length) return;
@@ -497,8 +462,6 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
         setVoiceError(null);
       }
       setActiveDetectiveIndex(idx);
-      const nextDet = availableDetectives[idx];
-      setVoiceName(nextDet.voiceName || getDefaultVoiceForGender(nextDet.gender));
     },
     [availableDetectives, liveStatus, safeDetectiveIdx, stopLiveVoice, stopTtsPlayback]
   );
@@ -598,6 +561,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
         mascotName: activeDetective.name,
         mascotTitle: activeDetective.title,
         mascotGender: activeDetective.gender,
+        mascotVoiceAge: activeVoiceAge,
         currentStepIndex: currIdx,
         highestUnlockedStepIndex: highIdx,
         totalPlayableSteps: playableSteps.length,
@@ -613,6 +577,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
       activeDetective.gender,
       activeDetective.name,
       activeDetective.title,
+      activeVoiceAge,
       activeStep,
       currentStepIndex,
       game.caseNumber,
@@ -643,12 +608,17 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
       stopTtsPlayback();
       setVoiceError(null);
 
-      const cacheKey = `${activeDetective.gender}::${voiceName}::${clean}`;
+      const cacheKey = `${activeDetective.gender}::${voiceName}::${activeVoiceAge}::${clean}`;
       let audioUrl = ttsCacheRef.current.get(cacheKey);
       if (!audioUrl) {
         setTtsLoadingKey(key);
         try {
-          audioUrl = await requestInspectorTtsAudio(clean, voiceName, activeDetective.gender);
+          audioUrl = await requestInspectorTtsAudio(
+            clean,
+            voiceName,
+            activeDetective.gender,
+            activeVoiceAge
+          );
           ttsCacheRef.current.set(cacheKey, audioUrl);
         } catch (err) {
           setTtsLoadingKey(null);
@@ -682,7 +652,14 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
         setVoiceError('Clique no botão "Ouvir" para autorizar a reprodução de áudio.');
       });
     },
-    [activeDetective.gender, stopTtsPlayback, ttsLoadingKey, ttsPlayingKey, voiceName]
+    [
+      activeDetective.gender,
+      activeVoiceAge,
+      stopTtsPlayback,
+      ttsLoadingKey,
+      ttsPlayingKey,
+      voiceName
+    ]
   );
 
   // Auto-read step monologue when flipping envelopes (skipped during live voice call)
@@ -766,7 +743,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
     });
 
     liveClientRef.current = client;
-    await client.connect(buildInspectorContextPayload(), voiceName);
+    await client.connect(buildInspectorContextPayload(), voiceName, activeVoiceAge);
   };
 
   const handleToggleMute = () => {
@@ -1813,36 +1790,21 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                       </button>
                     </>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleToggleLiveVoice}
-                        disabled={liveStatus === 'connecting'}
-                        className="flex-1 py-1.5 px-2.5 rounded-[2px] border border-[#C4A46B]/60 bg-[#171410] hover:bg-[#221D15] disabled:opacity-60 text-[#E5C98E] text-[10px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        {liveStatus === 'connecting' ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <Mic className="w-3 h-3" />
-                        )}
-                        <span className="truncate">
-                          {liveStatus === 'connecting' ? 'A ligar voz...' : 'Falar por voz'}
-                        </span>
-                      </button>
-                      <select
-                        value={voiceName}
-                        onChange={(e) => setVoiceName(e.target.value as InspectorVoiceName)}
-                        aria-label={`Escolher voz ${activeDetective.gender === 'female' ? 'feminina' : 'masculina'}`}
-                        title={`Voz ${activeDetective.gender === 'female' ? 'feminina da inspetora' : 'masculina do inspetor'}`}
-                        className="h-[28px] max-w-[110px] rounded-[2px] border border-stone-700 bg-[#121216] px-1.5 text-[9px] font-mono text-stone-300 focus:outline-none focus:border-[#C4A46B]"
-                      >
-                        {activeVoiceOptions.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
-                    </>
+                    <button
+                      type="button"
+                      onClick={handleToggleLiveVoice}
+                      disabled={liveStatus === 'connecting'}
+                      className="flex-1 py-1.5 px-2.5 rounded-[2px] border border-[#C4A46B]/60 bg-[#171410] hover:bg-[#221D15] disabled:opacity-60 text-[#E5C98E] text-[10px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {liveStatus === 'connecting' ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Mic className="w-3 h-3" />
+                      )}
+                      <span className="truncate">
+                        {liveStatus === 'connecting' ? 'A ligar voz...' : 'Falar por voz'}
+                      </span>
+                    </button>
                   )}
                 </div>
 

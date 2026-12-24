@@ -23,7 +23,11 @@ import {
 import { SafeImage } from '../SafeImage';
 import { InteractiveCaseGame } from '../game/InteractiveCaseGame';
 import { buildGameConfigFromDraft, GameDraftInput } from '../../utils/caseGameBuilder';
-import { INSPECTOR_VOICE_OPTIONS } from '../../services/inspectorVoice';
+import {
+  INSPECTOR_VOICE_AGE_OPTIONS,
+  INSPECTOR_VOICE_OPTIONS,
+  normalizeVoiceAge
+} from '../../services/inspectorVoice';
 
 export interface PreviewDraftData extends GameDraftInput {
   category: CaseCategory;
@@ -233,6 +237,9 @@ export const AdminCasePreviewModal: React.FC<AdminCasePreviewModalProps> = ({
               <div className={`grid gap-3 ${previewDetectives.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
                 {previewDetectives.map((det, idx) => {
                   const voiceMeta = INSPECTOR_VOICE_OPTIONS.find((v) => v.id === det.voiceName);
+                  const ageMeta = INSPECTOR_VOICE_AGE_OPTIONS.find(
+                    (o) => o.id === normalizeVoiceAge(det.voiceAge)
+                  );
                   return (
                     <div
                       key={det.id || idx}
@@ -257,6 +264,11 @@ export const AdminCasePreviewModal: React.FC<AdminCasePreviewModalProps> = ({
                           <span className="px-2 py-0.5 rounded bg-[#15161B] border border-stone-700 text-stone-300">
                             Voz: {voiceMeta?.label || det.voiceName}
                           </span>
+                          {ageMeta && (
+                            <span className="px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/60 text-amber-300">
+                              Timbre: {ageMeta.shortLabel} ({ageMeta.ageRange})
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>

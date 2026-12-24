@@ -60,6 +60,8 @@ import { DetectiveGender, GameDetectiveProfile, InspectorVoiceName } from '../..
 import {
   getDefaultVoiceForGender,
   getVoiceOptionsForGender,
+  INSPECTOR_VOICE_AGE_OPTIONS,
+  normalizeVoiceAge,
   requestInspectorTtsAudio
 } from '../../services/inspectorVoice';
 
@@ -211,7 +213,8 @@ function createEmptyDraft(): AdminCaseDraft {
         title: '',
         photoUrl: '',
         gender: 'male',
-        voiceName: 'Charon'
+        voiceName: 'Charon',
+        voiceAge: 'adult'
       },
       {
         id: 'detective-2',
@@ -219,7 +222,8 @@ function createEmptyDraft(): AdminCaseDraft {
         title: '',
         photoUrl: '',
         gender: 'female',
-        voiceName: 'Kore'
+        voiceName: 'Kore',
+        voiceAge: 'adult'
       }
     ],
     detectiveImageUrl: '',
@@ -992,7 +996,12 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
         : `Olá, sou o ${displayName}. Vamos analisar cada pista deste dossiê com atenção.`;
     setPreviewingVoiceIdx(idx);
     try {
-      const url = await requestInspectorTtsAudio(sample, det.voiceName, det.gender);
+      const url = await requestInspectorTtsAudio(
+        sample,
+        det.voiceName,
+        det.gender,
+        normalizeVoiceAge(det.voiceAge)
+      );
       const audio = new Audio(url);
       voiceAudioRef.current = audio;
       setPlayingVoiceIdx(idx);
@@ -2220,6 +2229,56 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
                                     </button>
                                   </div>
                                 </div>
+                              </div>
+
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                                    Idade / Timbre da Voz (Exclusivo Admin)
+                                  </label>
+                                  <span className="text-[10px] font-mono text-amber-300/90">
+                                    {
+                                      INSPECTOR_VOICE_AGE_OPTIONS.find(
+                                        (o) => o.id === normalizeVoiceAge(det.voiceAge)
+                                      )?.ageRange
+                                    }
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                  {INSPECTOR_VOICE_AGE_OPTIONS.map((opt) => {
+                                    const active = normalizeVoiceAge(det.voiceAge) === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          updateDetectiveField(idx, { voiceAge: opt.id })
+                                        }
+                                        title={opt.label}
+                                        className={`py-2 px-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                                          active
+                                            ? 'border-amber-500 bg-amber-950/60 text-amber-100'
+                                            : 'border-stone-700 bg-[#0A0A0E] text-stone-400 hover:border-stone-500 hover:text-stone-200'
+                                        }`}
+                                      >
+                                        <div className="text-[10px] font-mono font-bold leading-tight">
+                                          {opt.step}. {opt.shortLabel}
+                                        </div>
+                                        <div className="text-[9px] font-mono text-stone-400 leading-tight mt-0.5">
+                                          {opt.ageRange}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <p className="text-[10px] text-stone-500 leading-snug">
+                                  {
+                                    INSPECTOR_VOICE_AGE_OPTIONS.find(
+                                      (o) => o.id === normalizeVoiceAge(det.voiceAge)
+                                    )?.description
+                                  }{' '}
+                                  — carregue no botão de som acima para testar antes de publicar.
+                                </p>
                               </div>
                             </div>
                           </div>

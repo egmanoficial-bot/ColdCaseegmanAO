@@ -6,6 +6,7 @@ import {
   buildInspectorSystemInstruction,
   getGeminiLiveClient,
   normalizeInspectorVoice,
+  normalizeVoiceAge,
   sanitizeInspectorContext
 } from './inspectorService.ts';
 
@@ -17,6 +18,7 @@ const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB per WS frame
 interface ClientWsMessage {
   type?: string;
   voice?: string;
+  voiceAge?: string;
   data?: string;
   context?: Record<string, unknown>;
 }
@@ -215,6 +217,7 @@ export function attachInspectorLiveWs(server: Server): void {
         isConnecting = true;
 
         const safeContext = sanitizeInspectorContext(msg.context || {});
+        safeContext.mascotVoiceAge = normalizeVoiceAge(msg.voiceAge || safeContext.mascotVoiceAge);
         const voiceName = normalizeInspectorVoice(msg.voice, safeContext.mascotGender);
         const systemInstruction = buildInspectorSystemInstruction(safeContext, {
           isVoiceMode: true
