@@ -16,6 +16,7 @@ import { AdminRatingsSection } from './AdminRatingsSection';
 import { AdminCommentsSection } from './AdminCommentsSection';
 import { AdminAnalyticsSection } from './AdminAnalyticsSection';
 import { AdminGameEditor } from './AdminGameEditor';
+import { AdminAssistantSection } from './AdminAssistantSection';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
@@ -50,6 +51,7 @@ import {
   CalendarClock,
   Clock,
   Gamepad2,
+  Bot,
   X
 } from 'lucide-react';
 
@@ -78,7 +80,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onCasesUpdated,
   onNotify
 }) => {
-  const [activeTab, setActiveTab] = useState<'cases' | 'game' | 'analytics' | 'purchases' | 'ratings' | 'comments'>('cases');
+  const [activeTab, setActiveTab] = useState<'cases' | 'assistant' | 'game' | 'analytics' | 'purchases' | 'ratings' | 'comments'>('cases');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -433,6 +435,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveTab('assistant')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+              activeTab === 'assistant'
+                ? 'bg-red-700 text-white font-bold shadow-[0_4px_14px_rgba(185,28,28,0.28)]'
+                : 'text-stone-400 hover:text-[#F2EFE9] hover:bg-[#17181E]'
+            }`}
+          >
+            <Bot className={`w-4 h-4 ${activeTab === 'assistant' ? 'text-white' : 'text-red-400'}`} />
+            <span>Assistente IA</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('analytics')}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
               activeTab === 'analytics'
@@ -497,7 +512,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         </div>
 
-        {activeTab === 'analytics' ? (
+        {activeTab === 'assistant' ? (
+          <AdminAssistantSection
+            cases={cases}
+            purchases={purchases}
+            ratings={ratings}
+            comments={comments}
+            onCasesUpdated={onCasesUpdated}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
+        ) : activeTab === 'analytics' ? (
           <AdminAnalyticsSection
             cases={cases}
             purchases={purchases}

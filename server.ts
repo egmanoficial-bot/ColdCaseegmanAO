@@ -15,6 +15,10 @@ import {
   generateInspectorSpeech
 } from './server/inspectorService.ts';
 import { attachInspectorLiveWs } from './server/inspectorLiveWs.ts';
+import {
+  parseCasePdfWithAi,
+  runAdminAssistantChat
+} from './server/adminAssistantService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
@@ -641,6 +645,49 @@ async function startServer() {
     }
   );
 
+  // Admin-only PDF ingestion for Assistente Administrativo (raw binary, before express.json)
+  app.post(
+    '/api/admin/assistant/parse-pdf',
+    verifySameOrigin,
+    requireAdmin,
+    express.raw({
+      type: ['application/pdf', 'application/octet-stream'],
+      limit: '15mb'
+    }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(`admin-pdf:${ip}`, 15, 10 * 60 * 1000)) {
+          res.status(429).json({
+            error: 'Limite de leitura de PDFs atingido. Aguarde alguns minutos.'
+          });
+          return;
+        }
+        const buf = req.body;
+        if (!Buffer.isBuffer(buf) || buf.length < 16) {
+          res.status(400).json({ error: 'Ficheiro PDF vazio ou inválido.' });
+          return;
+        }
+        if (buf.length > 15 * 1024 * 1024) {
+          res.status(413).json({ error: 'O PDF excede o limite máximo de 15 MB.' });
+          return;
+        }
+        const mode = req.query.mode === 'solution' ? 'solution' : 'case';
+        const rawFileName = decodeURIComponent(String(req.headers['x-file-name'] || 'caso.pdf'));
+        const result = await parseCasePdfWithAi(buf, mode, rawFileName);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        res.json({ draft: result.draft });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao processar o PDF.';
+        console.error('Admin PDF parse error:', msg);
+        res.status(500).json({ error: 'Falha ao ler o PDF neste momento.' });
+      }
+    }
+  );
+
   app.use('/api', express.json({ limit: '1mb' }));
   app.use('/api', verifySameOrigin);
 
@@ -813,6 +860,32 @@ async function startServer() {
       voice: result.voice
     });
   });
+
+  // Admin-only AI Assistant chat with full catalog snapshot & confirmable action proposals
+  app.post(
+    '/api/admin/assistant/chat',
+    requireAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`admin-chat:${ip}`, 40, 5 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'Muitos pedidos seguidos ao assistente. Aguarde um instante.'
+        });
+        return;
+      }
+      const body =
+        req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const result = await runAdminAssistantChat(body);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({
+        reply: result.reply,
+        proposedActions: result.proposedActions
+      });
+    }
+  );
 
   // Health check and server clock sync endpoint for scheduled publication accuracy
   app.get('/api/health', (_req: Request, res: Response) => {
