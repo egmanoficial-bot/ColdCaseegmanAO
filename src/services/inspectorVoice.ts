@@ -103,6 +103,7 @@ export class InspectorLiveVoiceClient {
   private muted = false;
   private destroyed = false;
   private ready = false;
+  private hadError = false;
   private speakingTimer: number | null = null;
   private callbacks: LiveVoiceCallbacks;
 
@@ -151,8 +152,16 @@ export class InspectorLiveVoiceClient {
     try {
       const AudioCtx =
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.inputCtx = new AudioCtx({ sampleRate: 16000 });
-      this.outputCtx = new AudioCtx({ sampleRate: 24000 });
+      try {
+        this.inputCtx = new AudioCtx({ sampleRate: 16000 });
+      } catch {
+        this.inputCtx = new AudioCtx();
+      }
+      try {
+        this.outputCtx = new AudioCtx({ sampleRate: 24000 });
+      } catch {
+        this.outputCtx = new AudioCtx();
+      }
       await this.inputCtx.resume().catch(() => {});
       await this.outputCtx.resume().catch(() => {});
     } catch {
@@ -237,6 +246,7 @@ export class InspectorLiveVoiceClient {
       }
 
       if (msg.type === 'error' && typeof msg.error === 'string') {
+        this.hadError = true;
         this.callbacks.onError(msg.error);
         this.callbacks.onStatusChange('error', msg.error);
         this.disconnect(true);
@@ -244,18 +254,29 @@ export class InspectorLiveVoiceClient {
     };
 
     ws.onerror = () => {
-      if (!this.destroyed) {
-        this.callbacks.onError('Falha na ligação de voz em tempo real.');
+      if (!this.destroyed && !this.hadError) {
+        this.hadError = true;
+        this.callbacks.onError(
+          'Não foi possível abrir a ligação de voz neste endereço. Confirme se o deploy mais recente está ativo no Render e se GEMINI_API_KEY está configurada.'
+        );
         this.callbacks.onStatusChange('error', 'Falha na ligação');
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (!this.destroyed) {
         const wasConnected = this.ready;
         this.cleanupResources();
         if (wasConnected) {
           this.callbacks.onStatusChange('idle');
+        } else if (!this.hadError) {
+          this.hadError = true;
+          const detail =
+            event.code === 1011
+              ? 'Verifique a chave GEMINI_API_KEY nas Environment Variables do Render.'
+              : 'O servidor encerrou a ligação de voz antes de iniciar. Confirme o deploy mais recente no Render.';
+          this.callbacks.onError(detail);
+          this.callbacks.onStatusChange('error', detail);
         }
       }
     };
@@ -421,6 +442,17 @@ export async function requestInspectorTtsAudio(
     },
     body: JSON.stringify({ text, voice })
   });
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    if (resp.status === 404) {
+      throw new Error(
+        'A rota de voz ainda não existe no servidor publicado. Faça um novo deploy no Render com a versão mais recente.'
+      );
+    }
+    throw new Error(
+      `O servidor devolveu uma resposta inesperada (HTTP ${resp.status}). Tente novamente em instantes.`
+    );
+  }
   const data = (await resp.json().catch(() => ({}))) as {
     audioBase64?: string;
     mimeType?: string;

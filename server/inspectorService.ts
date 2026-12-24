@@ -42,7 +42,7 @@ export const ALLOWED_MALE_VOICES: ReadonlySet<InspectorMaleVoice> = new Set([
 
 export const DEFAULT_INSPECTOR_VOICE: InspectorMaleVoice = 'Charon';
 
-const GEMINI_TEXT_MODEL = 'gemini-helium';
+const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 
 // Canonical step index map for CASO Nº 000B ("A Página Virada")
@@ -72,8 +72,18 @@ let cachedAudioApiKey = '';
 let cachedLiveClient: GoogleGenAI | null = null;
 let cachedLiveApiKey = '';
 
+function cleanEnvValue(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 function readApiKey(): string | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  let apiKey = cleanEnvValue(process.env.GEMINI_API_KEY);
+  if (apiKey.toLowerCase().startsWith('gemini_api_key=')) {
+    apiKey = cleanEnvValue(apiKey.slice('gemini_api_key='.length));
+  }
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -359,7 +369,7 @@ export async function generateInspectorReply(
       ok: false,
       status: 503,
       error:
-        'A conversa com o inspetor não está configurada no servidor neste momento (verifique a chave GEMINI_API_KEY em Settings > Secrets).'
+        'A chave GEMINI_API_KEY não está definida neste servidor. No Render, adicione-a em Environment → Environment Variables (no AI Studio, em Settings > Secrets) e faça redeploy.'
     };
   }
 
@@ -397,11 +407,11 @@ export async function generateInspectorReply(
       model: GEMINI_TEXT_MODEL,
       input,
       system_instruction: systemInstruction,
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: 'minimal' },
       store: false
     });
 
-    const reply = (interaction.output_text || '').trim();
+    const reply = (interaction.output_text || '').replace(/\*+/g, '').trim();
     if (!reply) {
       return {
         ok: false,
@@ -432,7 +442,7 @@ export async function generateInspectorReply(
       return {
         ok: false,
         status: 503,
-        error: 'Chave da API inválida ou sem permissão. Verifique em Settings > Secrets.'
+        error: 'Chave GEMINI_API_KEY inválida ou sem permissão. Verifique no Render (Environment Variables) ou em Settings > Secrets.'
       };
     }
     return {
@@ -452,7 +462,7 @@ export async function generateInspectorSpeech(
       ok: false,
       status: 503,
       error:
-        'A voz do inspetor não está configurada neste servidor (verifique a chave GEMINI_API_KEY em Settings > Secrets).'
+        'A voz do inspetor precisa da chave GEMINI_API_KEY neste servidor. No Render, adicione-a em Environment → Environment Variables e faça redeploy.'
     };
   }
 

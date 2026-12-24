@@ -310,10 +310,43 @@ async function requireAdmin(
 
 
 
-function getNormalizedRequestHost(req: Request): string {
-  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const first = Array.isArray(rawHost) ? rawHost[0] : rawHost;
-  return String(first || '').split(',')[0].trim().toLowerCase();
+function stripDefaultHostPort(host: string): string {
+  return host.trim().toLowerCase().replace(/:(80|443)$/, '');
+}
+
+function getAllowedRequestHosts(req: Request): Set<string> {
+  const allowed = new Set<string>();
+  const addRaw = (raw: string | string[] | undefined) => {
+    if (!raw) return;
+    const text = Array.isArray(raw) ? raw.join(',') : raw;
+    for (const part of text.split(',')) {
+      const cleaned = stripDefaultHostPort(part);
+      if (cleaned) {
+        allowed.add(cleaned);
+        allowed.add(cleaned.split(':')[0]);
+      }
+    }
+  };
+  addRaw(req.headers['x-forwarded-host']);
+  addRaw(req.headers.host);
+  if (process.env.RENDER_EXTERNAL_HOSTNAME) {
+    addRaw(process.env.RENDER_EXTERNAL_HOSTNAME);
+  }
+  if (process.env.RENDER_EXTERNAL_URL) {
+    try {
+      addRaw(new URL(process.env.RENDER_EXTERNAL_URL).host);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (process.env.APP_URL) {
+    try {
+      addRaw(new URL(process.env.APP_URL).host);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return allowed;
 }
 
 function verifySameOrigin(req: Request, res: Response, next: NextFunction): void {
@@ -322,13 +355,15 @@ function verifySameOrigin(req: Request, res: Response, next: NextFunction): void
     return;
   }
   const origin = req.headers.origin;
-  const host = getNormalizedRequestHost(req);
+  const allowed = getAllowedRequestHosts(req);
   const xRequestedWith = req.headers['x-requested-with'];
 
   if (origin) {
     try {
-      const originHost = new URL(origin).host.toLowerCase();
-      if (host && originHost === host) {
+      const parsed = new URL(origin);
+      const originHost = stripDefaultHostPort(parsed.host);
+      const originName = parsed.hostname.toLowerCase();
+      if (allowed.has(originHost) || allowed.has(originName)) {
         next();
         return;
       }
@@ -345,9 +380,12 @@ function verifySameOrigin(req: Request, res: Response, next: NextFunction): void
   }
 
   const referer = req.headers.referer;
-  if (referer && host) {
+  if (referer && allowed.size > 0) {
     try {
-      if (new URL(referer).host.toLowerCase() === host) {
+      const parsed = new URL(referer);
+      const refHost = stripDefaultHostPort(parsed.host);
+      const refName = parsed.hostname.toLowerCase();
+      if (allowed.has(refHost) || allowed.has(refName)) {
         next();
         return;
       }

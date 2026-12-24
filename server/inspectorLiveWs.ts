@@ -23,19 +23,55 @@ interface ClientWsMessage {
 
 const liveRateBuckets = new Map<string, number[]>();
 
-function getNormalizedHost(req: IncomingMessage): string {
-  const raw = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  return String(first || '').split(',')[0].trim().toLowerCase();
+function stripDefaultPort(host: string): string {
+  return host.trim().toLowerCase().replace(/:(80|443)$/, '');
+}
+
+function getAllowedHostnames(req: IncomingMessage): Set<string> {
+  const allowed = new Set<string>();
+  const addRaw = (raw: string | string[] | undefined) => {
+    if (!raw) return;
+    const text = Array.isArray(raw) ? raw.join(',') : raw;
+    for (const part of text.split(',')) {
+      const cleaned = stripDefaultPort(part);
+      if (cleaned) {
+        allowed.add(cleaned);
+        allowed.add(cleaned.split(':')[0]);
+      }
+    }
+  };
+  addRaw(req.headers['x-forwarded-host']);
+  addRaw(req.headers.host);
+  if (process.env.RENDER_EXTERNAL_HOSTNAME) {
+    addRaw(process.env.RENDER_EXTERNAL_HOSTNAME);
+  }
+  if (process.env.RENDER_EXTERNAL_URL) {
+    try {
+      addRaw(new URL(process.env.RENDER_EXTERNAL_URL).host);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (process.env.APP_URL) {
+    try {
+      addRaw(new URL(process.env.APP_URL).host);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return allowed;
 }
 
 function isSameOriginUpgrade(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
-  const host = getNormalizedHost(req);
   if (!origin) return true;
-  if (!host) return false;
+  const allowed = getAllowedHostnames(req);
+  if (allowed.size === 0) return false;
   try {
-    return new URL(origin).host.toLowerCase() === host;
+    const parsed = new URL(origin);
+    const originHost = stripDefaultPort(parsed.host);
+    const originName = parsed.hostname.toLowerCase();
+    return allowed.has(originHost) || allowed.has(originName);
   } catch {
     return false;
   }
@@ -112,7 +148,7 @@ export function attachInspectorLiveWs(server: Server): void {
       sendJson(clientWs, {
         type: 'error',
         error:
-          'A voz ao vivo do inspetor não está configurada no servidor (verifique GEMINI_API_KEY em Settings > Secrets).'
+          'A voz ao vivo precisa da chave GEMINI_API_KEY neste servidor. No Render, adicione-a em Environment → Environment Variables e faça redeploy.'
       });
       clientWs.close(1011, 'Missing API key');
       return;
@@ -286,7 +322,8 @@ export function attachInspectorLiveWs(server: Server): void {
             errMsg.includes('401') ||
             errMsg.includes('403')
           ) {
-            friendly = 'Chave da API inválida ou sem permissão. Verifique em Settings > Secrets.';
+            friendly =
+              'Chave GEMINI_API_KEY inválida ou sem permissão. Verifique no Render (Environment Variables) ou em Settings > Secrets.';
           }
           sendJson(clientWs, { type: 'error', error: friendly });
           cleanup();

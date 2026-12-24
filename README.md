@@ -40,6 +40,7 @@ Plataforma editorial de dossiês criminais em PDF (edições de Angola e Interna
    - `NODE_ENV` = `production`
    - `SESSION_SECRET` = qualquer texto longo e aleatório
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (do painel Cloudinary)
+   - `GEMINI_API_KEY` (necessária no Render para o chat e a voz do Inspetor-Chefe funcionarem no site publicado; crie uma chave em [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
 5. Aguarde o deploy concluir e abra o link gratuito gerado (ex.: `https://cold-case-dossier.onrender.com`).
 
 ---
