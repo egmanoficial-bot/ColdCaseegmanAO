@@ -405,7 +405,7 @@ export const AdminGameEditor: React.FC<AdminGameEditorProps> = ({ cases, onNotif
                     setConfig({
                       ...config,
                       mascotImageUrl: DEFAULT_MASCOT_IMAGE_URL,
-                      mascotObjectPosition: '77% 22%'
+                      mascotObjectPosition: '50% 15%'
                     })
                   }
                   className="px-3 py-2 rounded-lg border border-stone-700 bg-[#14151B] text-stone-300 hover:text-white cursor-pointer shrink-0"
@@ -422,7 +422,7 @@ export const AdminGameEditor: React.FC<AdminGameEditorProps> = ({ cases, onNotif
                   type="text"
                   value={config.mascotObjectPosition}
                   onChange={(e) => setConfig({ ...config, mascotObjectPosition: e.target.value })}
-                  placeholder="77% 22%"
+                  placeholder="50% 15%"
                   className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2 text-[#F2EFE9] focus:outline-none focus:border-red-600"
                 />
               </label>
@@ -463,8 +463,8 @@ export const AdminGameEditor: React.FC<AdminGameEditorProps> = ({ cases, onNotif
                 src={config.mascotImageUrl}
                 alt={config.mascotName}
                 fallbackLabel="Mascote"
-                style={{ objectPosition: config.mascotObjectPosition || '77% 22%' }}
-                className="w-full h-full object-cover contrast-110 brightness-90"
+                style={{ objectPosition: config.mascotObjectPosition || '50% 15%' }}
+                className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0B0B0D] via-transparent to-transparent" />
               <div className="absolute bottom-3 left-3 right-3">
@@ -477,7 +477,7 @@ export const AdminGameEditor: React.FC<AdminGameEditorProps> = ({ cases, onNotif
               </div>
             </div>
             <p className="text-[11px] font-mono text-stone-500 leading-relaxed">
-              Dica: para focar na figura do detetive à direita na foto original do site, mantenha <strong>77% 22%</strong>. Se trocar por uma fotografia vertical do detetive, use <strong>50% 20%</strong>.
+              Dica: para o retrato padrão do detetive responsável pelo caso, mantenha <strong>50% 15%</strong>. Ajuste se substituir por outra fotografia.
             </p>
           </div>
         </div>
@@ -975,9 +975,14 @@ export const AdminGameEditor: React.FC<AdminGameEditorProps> = ({ cases, onNotif
 
           {/* Quiz Questions */}
           <div className="space-y-3">
-            <h3 className="font-cinzel text-lg font-bold text-[#F2EFE9]">
-              Perguntas do Envelope A9 ({config.questions.length})
-            </h3>
+            <div className="space-y-1">
+              <h3 className="font-cinzel text-lg font-bold text-[#F2EFE9]">
+                Perguntas do Envelope A9 ({config.questions.length})
+              </h3>
+              <p className="text-[11px] font-mono text-stone-400">
+                Dica: mantenha todas as opções com tamanho e nível de detalhe parecidos para que a resposta certa não fique óbvia.
+              </p>
+            </div>
             {config.questions.map((q) => (
               <div
                 key={q.id}

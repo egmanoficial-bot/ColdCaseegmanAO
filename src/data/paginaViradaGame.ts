@@ -1,7 +1,8 @@
 import { CaseGameConfig } from '../types/game';
 import { ColdCaseItem } from '../types/case';
 
-export const DEFAULT_MASCOT_IMAGE_URL = '/assets/aistudio/hero_detective_board.jpg';
+export const DEFAULT_MASCOT_IMAGE_URL = '/assets/aistudio/98ea1f95-2ca5-4523-a37f-ebc1248ad91d_cd1aaaf5.png';
+export const DEFAULT_MASCOT_OBJECT_POSITION = '50% 15%';
 
 const BASE_IMG_DIR = '/assets/cases/pagina-virada';
 
@@ -26,7 +27,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
     caseNumber: 'CASO Nº 000B',
     caseTitle: 'A Página Virada',
     mascotImageUrl: DEFAULT_MASCOT_IMAGE_URL,
-    mascotObjectPosition: '77% 22%',
+    mascotObjectPosition: DEFAULT_MASCOT_OBJECT_POSITION,
     mascotName: 'Inspetor-Chefe',
     mascotTitle: 'Divisão de Homicídios · Ravensberg',
     estimatedDurationLabel: '60 a 120 min · Sem cronómetro',
@@ -471,6 +472,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
         alibi: 'Diz que entre 20h e 23h esteve em casa, só, a ler; nenhuma testemunha a confirma.',
         lieClaim: '"Estive em casa a ler."',
         documentFact: 'Sem testemunhas; telefone em casa (antena 3). Nada a contradiz — nem a confirma.',
+        photoUrl: `${BASE_IMG_DIR}/suspeito_a_beatriz.jpg`,
         lineupIndex: 0
       },
       {
@@ -486,6 +488,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
         alibi: 'À primeira entrevista negou ter posto os pés na livraria naquela noite.',
         lieClaim: '"Não estive na livraria nessa noite."',
         documentFact: 'Câmara CAM 03: entra 20h58, sai 21h10. Um jovem que discute dinheiro com o pai.',
+        photoUrl: `${BASE_IMG_DIR}/suspeito_b_caio.jpg`,
         lineupIndex: 1
       },
       {
@@ -501,6 +504,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
         alibi: 'Declara que saiu da loja às 20h e foi direta para casa.',
         lieClaim: '"Saí da loja às 20h e fui direta para casa."',
         documentFact: 'Vizinho ouviu voz feminina junto aos fundos às 21h20; digital palmar dela no bilhete; antena 7 (praça) até 21h58.',
+        photoUrl: `${BASE_IMG_DIR}/suspeito_c_daniele.jpg`,
         lineupIndex: 2
       },
       {
@@ -516,6 +520,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
         alibi: 'Diz que passou pela livraria "depois da hora do jantar" para deixar uma carta, encontrou-a escura e seguiu para casa.',
         lieClaim: '"A loja estava escura; não entrei."',
         documentFact: 'Câmara CAM 03: sai às 21h47 (entrada na falha 21h33–21h44). Calçado 43, compatível com o molde.',
+        photoUrl: `${BASE_IMG_DIR}/suspeito_d_ernesto.jpg`,
         lineupIndex: 3
       },
       {
@@ -531,6 +536,7 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
         alibi: 'Ronda registada no ponto eletrónico de 21h48 (lado norte da praça) e de 22h01 (kiosco).',
         lieClaim: '"Fiz a ronda normal."',
         documentFact: 'Ponto eletrónico confirma; calçado 41 (não corresponde ao molde 43); sem mentiras detetadas.',
+        photoUrl: `${BASE_IMG_DIR}/suspeito_e_felipe.jpg`,
         lineupIndex: 4
       }
     ],
@@ -553,12 +559,12 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
       {
         id: 'q2',
         number: 2,
-        question: 'Com o quê, exatamente — e o que isso diz sobre o assassino?',
+        question: 'Com o quê, exatamente — e o que isso revela sobre quem atacou?',
         options: [
-          { id: 'a', label: 'Uma barra de ferro trazida do exterior por um assaltante.' },
-          { id: 'b', label: 'A bengala de Ernesto Leal durante uma discussão.' },
-          { id: 'c', label: 'A prensa-livros de ferro fundido da própria livraria, cujo travão solto só quem fazia a manutenção sabia operar.' },
-          { id: 'd', label: 'Substância química misturada no chá da vítima.' }
+          { id: 'a', label: 'Uma barra de ferro trazida do exterior, deixando vestígios de arrombamento e luta no corredor.' },
+          { id: 'b', label: 'A bengala reforçada de Ernesto Leal, usada após uma discussão sobre o livro falsificado.' },
+          { id: 'c', label: 'A prensa-livros de ferro da loja, solta sem esforço por quem conhecia o travão oxidado.' },
+          { id: 'd', label: 'Substância química diluída no chá da vítima, aplicada momentos antes da chegada do vigia.' }
         ],
         correctOptionId: 'c',
         explanation:
@@ -567,12 +573,12 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
       {
         id: 'q3',
         number: 3,
-        question: 'Qual foi o verdadeiro motivo provado pelos documentos?',
+        question: 'Qual foi o motivo mais sólido sustentado pelos documentos?',
         options: [
-          { id: 'a', label: 'A apólice de seguro de vida de € 250.000.' },
-          { id: 'b', label: 'O caderno de contabilidade desaparecido que provava desvios de meses na sociedade.' },
-          { id: 'c', label: 'As dívidas de jogo online de € 18.000.' },
-          { id: 'd', label: 'A vingança pelo livro falsificado "Céstico de 1911".' }
+          { id: 'a', label: 'A apólice de seguro de vida de € 250.000 renovada em janeiro após uma fase fria no casamento.' },
+          { id: 'b', label: 'O caderno de contabilidade sumido, que registava furos e desvios recorrentes na sociedade.' },
+          { id: 'c', label: 'As dívidas de jogo online de € 18.000 que levaram o filho a exigir dinheiro naquela noite.' },
+          { id: 'd', label: 'A fraude do raro livro "Céstico de 1911", cuja devolução fora recusada por Marcos em carta.' }
         ],
         correctOptionId: 'b',
         explanation:
@@ -581,12 +587,12 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
       {
         id: 'q4',
         number: 4,
-        question: 'Como entrou e saiu o assassino?',
+        question: 'Como entrou e saiu o verdadeiro responsável pelo crime?',
         options: [
-          { id: 'a', label: 'Pela porta da frente durante a falha da câmara CAM 03 (21h33–21h44).' },
-          { id: 'b', label: 'Arrombando a janela do 2.º andar.' },
-          { id: 'c', label: 'Pela porta dos fundos (beco do Sino, sem câmara), com chave própria e óleo fresco.' },
-          { id: 'd', label: 'Nunca saiu: estava escondido no armazém desde as 20h.' }
+          { id: 'a', label: 'Pela porta da frente durante a falha de 11 minutos registada na câmara CAM 03 (21h33–21h44).' },
+          { id: 'b', label: 'Pela janela do piso superior, aproveitando o barulho da chuva e os fones do vizinho do 2.º.' },
+          { id: 'c', label: 'Pela porta dos fundos no beco do Sino, sem câmara, aberta com chave própria e óleo fresco.' },
+          { id: 'd', label: 'Escondeu-se no depósito antes das 20h52 e saiu apenas quando o vigia deixou a loja aberta.' }
         ],
         correctOptionId: 'c',
         explanation:
@@ -595,12 +601,12 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
       {
         id: 'q5',
         number: 5,
-        question: 'Quem são as duas pessoas que mentem sem ser o assassino?',
+        question: 'Quem são as duas pessoas que mentiram sem ter cometido o homicídio?',
         options: [
-          { id: 'a', label: 'Beatriz Fontes e Felipe Arruda.' },
-          { id: 'b', label: 'Caio Fontes (vergonha por pedir dinheiro) e Ernesto Leal (pânico pela cena e pelas falsificações).' },
-          { id: 'c', label: 'Caio Fontes e Beatriz Fontes.' },
-          { id: 'd', label: 'Felipe Arruda e Daniele Duarte.' }
+          { id: 'a', label: 'Beatriz Fontes (por medo da investigação do seguro) e Felipe Arruda (para esconder rondas curtas).' },
+          { id: 'b', label: 'Caio Fontes (vergonha por pedir dinheiro ao pai) e Ernesto Leal (pânico pela cena e pela ficha).' },
+          { id: 'c', label: 'Caio Fontes (por tentar encobrir as dívidas) e Beatriz Fontes (para ocultar a rotina do casal).' },
+          { id: 'd', label: 'Felipe Arruda (por entrar sem autorização na loja) e Daniele Duarte (para proteger a sociedade).' }
         ],
         correctOptionId: 'b',
         explanation:
@@ -609,12 +615,12 @@ export function createPaginaViradaDefaultGame(caseId: string): CaseGameConfig {
       {
         id: 'q6',
         number: 6,
-        question: 'Que papel teve o homem do casaco preto (Ernesto Leal) às 21h47?',
+        question: 'Qual foi o papel do homem de casaco preto às 21h47?',
         options: [
-          { id: 'a', label: 'Foi o cúmplice encarregado de limpar a prensa.' },
-          { id: 'b', label: 'Entrou por engano à procura da caixa do correio, descobriu a cena já consumada (deixando a bota 43 pós-chuva) e fugiu em pânico.' },
-          { id: 'c', label: 'Entrou para roubar a caixa registadora mas assustou-se.' },
-          { id: 'd', label: 'Matou Marcos logo depois de Caio sair.' }
+          { id: 'a', label: 'Atuou como cúmplice na cena para limpar a prensa-livros e ocultar o caderno de contabilidade.' },
+          { id: 'b', label: 'Entrou após o crime buscando a caixa do correio, pisou na cena com bota 43 e fugiu em pânico.' },
+          { id: 'c', label: 'Entrou pela frente para forçar a caixa registadora, mas desistiu ao ouvir passos na praça.' },
+          { id: 'd', label: 'Chegou logo após a saída do jovem de mochila, discutiu sobre o livro falso e atacou a vítima.' }
         ],
         correctOptionId: 'b',
         explanation:

@@ -8,7 +8,13 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import type { AdminUser } from './src/types/case.ts';
 
+import http from 'http';
 import { generateCaseEvaluationCode } from './server/ratingService.ts';
+import {
+  generateInspectorReply,
+  generateInspectorSpeech
+} from './server/inspectorService.ts';
+import { attachInspectorLiveWs } from './server/inspectorLiveWs.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
@@ -436,7 +442,7 @@ async function startServer() {
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
@@ -726,6 +732,50 @@ async function startServer() {
     res.json({ deleted: false });
   });
 
+  // Interactive game AI inspector chat (strictly zero-spoiler, uses only unlocked documents)
+  app.post('/api/game/inspector-chat', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`inspector-chat:${ip}`, 25, 5 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Calma, colega — muitas perguntas seguidas. Aguarde um minuto para voltar a conversar.'
+      });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = await generateInspectorReply(body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      reply: result.reply,
+      unlockedCount: result.unlockedCount,
+      maxUnlockedDocCode: result.maxUnlockedDocCode
+    });
+  });
+
+  // Masculine TTS narration for Inspector monologues and chat replies
+  app.post('/api/game/inspector-tts', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`inspector-tts:${ip}`, 35, 5 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Muitos pedidos de áudio seguidos. Aguarde um momento.'
+      });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = await generateInspectorSpeech(body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      voice: result.voice
+    });
+  });
+
   // Health check and server clock sync endpoint for scheduled publication accuracy
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
@@ -755,7 +805,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = http.createServer(app);
+  attachInspectorLiveWs(server);
+
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`COLD CASE server running on http://0.0.0.0:${PORT}`);
   });
 }

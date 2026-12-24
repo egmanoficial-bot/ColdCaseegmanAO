@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,10 +7,20 @@ import {
   CheckCircle2,
   ClipboardList,
   FolderOpen,
+  Loader2,
   Lock,
+  MessageSquare,
+  Mic,
+  MicOff,
+  PhoneOff,
   RotateCcw,
+  Send,
   ShieldCheck,
+  Square,
+  Trash2,
   Unlock,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
   ZoomIn
@@ -21,7 +31,18 @@ import {
   GameStep,
   GameSuspectEntry
 } from '../../types/game';
-import { caseGameStorage } from '../../services/caseGameStorage';
+import {
+  caseGameStorage,
+  StoredInspectorMessage
+} from '../../services/caseGameStorage';
+import {
+  INSPECTOR_VOICE_OPTIONS,
+  InspectorCasePayload,
+  InspectorLiveVoiceClient,
+  InspectorMaleVoice,
+  LiveVoiceStatus,
+  requestInspectorTtsAudio
+} from '../../services/inspectorVoice';
 import { SafeImage } from '../SafeImage';
 
 interface InteractiveCaseGameProps {
@@ -84,11 +105,70 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [quizValidationMsg, setQuizValidationMsg] = useState<string | null>(null);
 
+  // Inspector live AI conversation & voice (strictly zero-spoiler, unlocked envelopes only)
+  const [inspectorTab, setInspectorTab] = useState<'story' | 'chat'>('story');
+  const [chatMessages, setChatMessages] = useState<StoredInspectorMessage[]>(() =>
+    caseGameStorage.loadInspectorChat(game.caseId)
+  );
+  const [chatInput, setChatInput] = useState('');
+  const [isSendingChat, setIsSendingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Voice settings & state (all masculine voices)
+  const [voiceName, setVoiceName] = useState<InspectorMaleVoice>(() => {
+    try {
+      const saved = localStorage.getItem('coldcase_inspector_voice');
+      if (saved === 'Charon' || saved === 'Orus' || saved === 'Fenrir') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'Charon';
+  });
+  const [autoReadSpeech, setAutoReadSpeech] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('coldcase_inspector_autoread') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [liveStatus, setLiveStatus] = useState<LiveVoiceStatus>('idle');
+  const [isMuted, setIsMuted] = useState(false);
+  const [isInspectorSpeaking, setIsInspectorSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [liveUserLine, setLiveUserLine] = useState('');
+  const [liveInspectorLine, setLiveInspectorLine] = useState('');
+  const [syncedBadge, setSyncedBadge] = useState<{
+    unlockedCount: number;
+    maxUnlockedDocCode: string;
+  } | null>(null);
+
+  // TTS narration state & refs
+  const [ttsPlayingKey, setTtsPlayingKey] = useState<string | null>(null);
+  const [ttsLoadingKey, setTtsLoadingKey] = useState<string | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsCacheRef = useRef<Map<string, string>>(new Map());
+  const liveClientRef = useRef<InspectorLiveVoiceClient | null>(null);
+  const liveUserAccRef = useRef('');
+  const liveBotAccRef = useRef('');
+  const lastAutoReadStepRef = useRef<string | null>(null);
+
   // Smooth skippable typewriter for the mascot's spoken message
   const activeStep: GameStep | undefined = orderedSteps[currentStepIndex];
   const fullSpeech = activeStep?.mascotSpeech || '';
   const [typedLength, setTypedLength] = useState<number>(fullSpeech.length);
   const stageScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isAdminPreview) return;
+    caseGameStorage.saveInspectorChat(game.caseId, chatMessages);
+  }, [game.caseId, chatMessages, isAdminPreview]);
+
+  useEffect(() => {
+    if (inspectorTab === 'chat' && chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [inspectorTab, chatMessages, isSendingChat]);
 
   useEffect(() => {
     setTypedLength(0);
@@ -251,15 +331,444 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
     }
   };
 
+  const playableSteps = useMemo(
+    () => orderedSteps.filter((st) => st.kind !== 'quiz' && st.kind !== 'solution'),
+    [orderedSteps]
+  );
+
+  const unlockedPlayableCount = useMemo(() => {
+    return orderedSteps.filter(
+      (st, idx) =>
+        idx <= highestUnlockedStepIndex && st.kind !== 'quiz' && st.kind !== 'solution'
+    ).length;
+  }, [orderedSteps, highestUnlockedStepIndex]);
+
+  const maxUnlockedPlayableDocCode = useMemo(() => {
+    const unlocked = orderedSteps.filter(
+      (st, idx) =>
+        idx <= highestUnlockedStepIndex && st.kind !== 'quiz' && st.kind !== 'solution'
+    );
+    return unlocked[unlocked.length - 1]?.docCode || orderedSteps[0]?.docCode || 'MEMO';
+  }, [orderedSteps, highestUnlockedStepIndex]);
+
+  const stopTtsPlayback = useCallback(() => {
+    if (ttsAudioRef.current) {
+      try {
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      ttsAudioRef.current = null;
+    }
+    setTtsPlayingKey(null);
+    setTtsLoadingKey(null);
+  }, []);
+
+  const stopLiveVoice = useCallback(() => {
+    if (liveClientRef.current) {
+      liveClientRef.current.disconnect();
+      liveClientRef.current = null;
+    }
+    liveUserAccRef.current = '';
+    liveBotAccRef.current = '';
+    setLiveUserLine('');
+    setLiveInspectorLine('');
+    setIsInspectorSpeaking(false);
+    setLiveStatus('idle');
+    setIsMuted(false);
+  }, []);
+
+  // Cleanup mic, WebSocket, and cached audio URLs on unmount
+  useEffect(() => {
+    const cache = ttsCacheRef.current;
+    return () => {
+      if (liveClientRef.current) {
+        liveClientRef.current.disconnect();
+        liveClientRef.current = null;
+      }
+      if (ttsAudioRef.current) {
+        try {
+          ttsAudioRef.current.pause();
+        } catch {
+          // ignore
+        }
+        ttsAudioRef.current = null;
+      }
+      cache.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      cache.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('coldcase_inspector_voice', voiceName);
+    } catch {
+      // ignore
+    }
+  }, [voiceName]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('coldcase_inspector_autoread', autoReadSpeech ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [autoReadSpeech]);
+
+  const buildInspectorContextPayload = useCallback(
+    (
+      overrideCurrentIdx?: number,
+      overrideHighestIdx?: number
+    ): InspectorCasePayload => {
+      const currIdx = overrideCurrentIdx ?? currentStepIndex;
+      const highIdx = Math.max(currIdx, overrideHighestIdx ?? highestUnlockedStepIndex);
+      const currStep = orderedSteps[currIdx] || activeStep;
+
+      const unlockedSteps = orderedSteps
+        .map((st, idx) => ({ st, idx }))
+        .filter(
+          ({ st, idx }) =>
+            idx <= highIdx && st.kind !== 'solution' && st.kind !== 'quiz'
+        );
+
+      const unlockedDocs = unlockedSteps.map(({ st, idx }) => {
+        const parts: string[] = [];
+        if (st.metaRows?.length) {
+          parts.push(
+            'Ficha: ' + st.metaRows.map((r) => `${r.label}: ${r.value}`).join(' | ')
+          );
+        }
+        if (st.bodyParagraphs?.length) {
+          parts.push(st.bodyParagraphs.join(' '));
+        }
+        if (st.images?.length) {
+          parts.push(
+            'Imagens/Evidências visuais: ' +
+              st.images
+                .map((img) => `${img.label}${img.caption ? ` (${img.caption})` : ''}`)
+                .join(' | ')
+          );
+        }
+        if (st.timeline?.length) {
+          parts.push(
+            'Linha do tempo: ' +
+              st.timeline.map((t) => `${t.time}: ${t.event} (${t.source})`).join(' | ')
+          );
+        }
+        if (st.kind === 'suspects' && game.suspects.length > 0) {
+          parts.push(
+            'Suspeitos (fichas completas e mapa inicial): ' +
+              game.suspects
+                .map(
+                  (s) =>
+                    `${s.code} - ${s.name} (${s.role}, ${s.ageLabel}): ${s.description} Motivo aparente: ${s.apparentMotive} Álibi declarado: ${s.alibi} Afirma: ${s.lieClaim} O que os docs mostram: ${s.documentFact}`
+                )
+                .join(' || ')
+          );
+        }
+        if (st.sections?.length) {
+          parts.push(st.sections.map((sec) => `${sec.heading}: ${sec.content}`).join(' | '));
+        }
+        if (st.interviews?.length) {
+          parts.push(
+            st.interviews
+              .map((iv) => `Entrevista ${iv.number} — ${iv.name} (${iv.role}): ${iv.transcript}`)
+              .join(' || ')
+          );
+        }
+        if (st.footerNote) {
+          parts.push(st.footerNote);
+        }
+        if (st.mascotNote) {
+          parts.push(`Nota: ${st.mascotNote}`);
+        }
+        return {
+          stepOrder: idx,
+          docCode: st.docCode,
+          title: st.title,
+          summary: parts.join('\n').slice(0, 3150)
+        };
+      });
+
+      // Only pass codes (never titles/content) of locked envelopes to prevent accidental hints
+      const lockedDocCodes = orderedSteps
+        .map((st, idx) => ({ st, idx }))
+        .filter(({ st, idx }) => idx > highIdx || st.kind === 'quiz' || st.kind === 'solution')
+        .map(({ st }) => st.docCode);
+
+      return {
+        caseNumber: game.caseNumber,
+        caseTitle: game.caseTitle,
+        mascotName: game.mascotName,
+        mascotTitle: game.mascotTitle,
+        currentStepIndex: currIdx,
+        highestUnlockedStepIndex: highIdx,
+        totalPlayableSteps: playableSteps.length,
+        currentDocCode: currStep?.docCode || 'MEMO',
+        currentStepTitle: currStep?.title || 'Análise em curso',
+        maxUnlockedDocCode:
+          unlockedDocs[unlockedDocs.length - 1]?.docCode || currStep?.docCode || 'MEMO',
+        lockedDocCodes,
+        unlockedDocs
+      };
+    },
+    [
+      activeStep,
+      currentStepIndex,
+      game.caseNumber,
+      game.caseTitle,
+      game.mascotName,
+      game.mascotTitle,
+      game.suspects,
+      highestUnlockedStepIndex,
+      orderedSteps,
+      playableSteps.length
+    ]
+  );
+
+  // Sync newly opened envelopes into the active Live Voice call automatically as the user flips pages
+  useEffect(() => {
+    if (liveStatus === 'connected' && liveClientRef.current) {
+      liveClientRef.current.sendContextUpdate(buildInspectorContextPayload());
+    }
+  }, [currentStepIndex, highestUnlockedStepIndex, liveStatus, buildInspectorContextPayload]);
+
+  const playTtsText = useCallback(
+    async (key: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (ttsPlayingKey === key || ttsLoadingKey === key) {
+        stopTtsPlayback();
+        return;
+      }
+
+      stopTtsPlayback();
+      setVoiceError(null);
+
+      const cacheKey = `${voiceName}::${clean}`;
+      let audioUrl = ttsCacheRef.current.get(cacheKey);
+      if (!audioUrl) {
+        setTtsLoadingKey(key);
+        try {
+          audioUrl = await requestInspectorTtsAudio(clean, voiceName);
+          ttsCacheRef.current.set(cacheKey, audioUrl);
+        } catch (err) {
+          setTtsLoadingKey(null);
+          setVoiceError(
+            err instanceof Error ? err.message : 'Não foi possível gerar a voz do inspetor.'
+          );
+          return;
+        }
+        setTtsLoadingKey(null);
+      }
+
+      const audio = new Audio(audioUrl);
+      ttsAudioRef.current = audio;
+      setTtsPlayingKey(key);
+      audio.onended = () => {
+        if (ttsAudioRef.current === audio) {
+          ttsAudioRef.current = null;
+          setTtsPlayingKey(null);
+        }
+      };
+      audio.onerror = () => {
+        if (ttsAudioRef.current === audio) {
+          ttsAudioRef.current = null;
+          setTtsPlayingKey(null);
+        }
+        setVoiceError('Não foi possível reproduzir o áudio no navegador.');
+      };
+      void audio.play().catch(() => {
+        setTtsPlayingKey(null);
+        ttsAudioRef.current = null;
+        setVoiceError('Clique no botão "Ouvir" para autorizar a reprodução de áudio.');
+      });
+    },
+    [stopTtsPlayback, ttsLoadingKey, ttsPlayingKey, voiceName]
+  );
+
+  // Auto-read step monologue when flipping envelopes (skipped during live voice call)
+  useEffect(() => {
+    if (!autoReadSpeech || liveStatus === 'connected' || !activeStep?.id || !fullSpeech) {
+      return;
+    }
+    if (lastAutoReadStepRef.current === activeStep.id) return;
+    lastAutoReadStepRef.current = activeStep.id;
+    void playTtsText(`story:${activeStep.id}`, fullSpeech);
+  }, [autoReadSpeech, liveStatus, activeStep?.id, fullSpeech, playTtsText]);
+
+  const handleToggleLiveVoice = async () => {
+    if (liveStatus === 'connected' || liveStatus === 'connecting') {
+      stopLiveVoice();
+      return;
+    }
+
+    stopTtsPlayback();
+    setVoiceError(null);
+    setChatError(null);
+    setIsMuted(false);
+    liveUserAccRef.current = '';
+    liveBotAccRef.current = '';
+    setLiveUserLine('');
+    setLiveInspectorLine('');
+
+    const client = new InspectorLiveVoiceClient({
+      onStatusChange: (status) => {
+        setLiveStatus(status);
+        if (status === 'idle' || status === 'error') {
+          setIsInspectorSpeaking(false);
+        }
+      },
+      onSpeakingChange: (speaking) => {
+        setIsInspectorSpeaking(speaking);
+      },
+      onInputTranscript: (delta) => {
+        liveUserAccRef.current = `${liveUserAccRef.current}${delta}`.trimStart();
+        setLiveUserLine(liveUserAccRef.current);
+      },
+      onOutputTranscript: (delta) => {
+        liveBotAccRef.current = `${liveBotAccRef.current}${delta}`.trimStart();
+        setLiveInspectorLine(liveBotAccRef.current);
+      },
+      onTurnComplete: () => {
+        const uText = liveUserAccRef.current.trim();
+        const bText = liveBotAccRef.current.trim();
+        liveUserAccRef.current = '';
+        liveBotAccRef.current = '';
+        if (uText || bText) {
+          const nowIso = new Date().toISOString();
+          const newItems: StoredInspectorMessage[] = [];
+          if (uText) {
+            newItems.push({
+              id: `vu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              role: 'user',
+              text: uText.slice(0, 600),
+              createdAt: nowIso
+            });
+          }
+          if (bText) {
+            newItems.push({
+              id: `va_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              role: 'assistant',
+              text: bText.slice(0, 1000),
+              createdAt: nowIso
+            });
+          }
+          if (newItems.length > 0) {
+            setChatMessages((prev) => [...prev, ...newItems]);
+          }
+        }
+      },
+      onContextSynced: (info) => {
+        setSyncedBadge(info);
+      },
+      onError: (msg) => {
+        setVoiceError(msg);
+      }
+    });
+
+    liveClientRef.current = client;
+    await client.connect(buildInspectorContextPayload(), voiceName);
+  };
+
+  const handleToggleMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    liveClientRef.current?.setMuted(next);
+  };
+
+  const handleSendChat = async (presetText?: string) => {
+    const messageText = (presetText ?? chatInput).trim();
+    if (!messageText || isSendingChat || !activeStep) return;
+    setChatError(null);
+
+    const userMsg: StoredInspectorMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text: messageText.slice(0, 600),
+      createdAt: new Date().toISOString()
+    };
+
+    const nextHistory = [...chatMessages, userMsg];
+    setChatMessages(nextHistory);
+    if (!presetText) setChatInput('');
+    setIsSendingChat(true);
+
+    try {
+      const contextPayload = buildInspectorContextPayload();
+      const resp = await fetch('/api/game/inspector-chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({
+          ...contextPayload,
+          history: chatMessages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+          playerMessage: userMsg.text
+        })
+      });
+
+      const data = (await resp.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+        unlockedCount?: number;
+        maxUnlockedDocCode?: string;
+      };
+      if (!resp.ok || !data.reply) {
+        setChatError(
+          data.error || 'O inspetor não conseguiu responder agora. Tente novamente.'
+        );
+        return;
+      }
+
+      if (data.maxUnlockedDocCode) {
+        setSyncedBadge({
+          unlockedCount: data.unlockedCount || unlockedPlayableCount,
+          maxUnlockedDocCode: data.maxUnlockedDocCode
+        });
+      }
+
+      const botMsg: StoredInspectorMessage = {
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        text: data.reply,
+        createdAt: new Date().toISOString()
+      };
+      setChatMessages([...nextHistory, botMsg]);
+    } catch {
+      setChatError('Sem ligação ao servidor. Verifique a internet e tente novamente.');
+    } finally {
+      setIsSendingChat(false);
+    }
+  };
+
   const handleRestart = () => {
+    stopLiveVoice();
+    stopTtsPlayback();
+    lastAutoReadStepRef.current = null;
     if (!isAdminPreview) {
       caseGameStorage.clearPlayerProgress(game.caseId);
+      caseGameStorage.clearInspectorChat(game.caseId);
     }
     setCurrentStepIndex(0);
     setHighestUnlockedStepIndex(0);
     setQuizAnswers({});
     setQuizSubmitted(false);
     setNotes('');
+    setChatMessages([]);
+    setChatError(null);
+    setVoiceError(null);
+    setSyncedBadge(null);
+    setChatInput('');
+    setInspectorTab('story');
     setQuizValidationMsg(null);
     setConfirmRestart(false);
     setDrawerMode('none');
@@ -400,14 +909,18 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                           caption: `${selectedSuspect.role} · ${selectedSuspect.ageLabel}`
                         })
                       }
-                      className="w-24 h-28 sm:w-28 sm:h-32 shrink-0 border border-[#B5A992] bg-[#FAF6ED] p-1 rounded-[2px] cursor-zoom-in"
+                      className="group relative w-24 h-36 sm:w-28 sm:h-40 shrink-0 border border-[#B5A992] bg-[#FAF6ED] p-1 rounded-[2px] cursor-zoom-in overflow-hidden"
                     >
                       <SafeImage
                         src={selectedSuspect.photoUrl}
                         alt={selectedSuspect.name}
                         fallbackLabel={selectedSuspect.code}
-                        className="w-full h-full object-cover grayscale contrast-125"
+                        style={{ objectPosition: '50% 18%' }}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
+                      <span className="absolute bottom-1.5 right-1.5 p-1 rounded-[2px] bg-[#0B0B0D]/80 text-[#F2EFE9] opacity-0 group-hover:opacity-100 transition-opacity">
+                        <ZoomIn className="w-3 h-3" />
+                      </span>
                     </button>
                   ) : (
                     <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-[2px] border-2 border-[#8B1E1E] bg-[#E5DECF] flex flex-col items-center justify-center">
@@ -1088,21 +1601,53 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
 
       {/* Main Split Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row relative overflow-hidden">
-        {/* Left/Top Narrator Panel — The Trench-Coat Detective Mascot */}
-        <aside className="shrink-0 lg:w-[340px] xl:w-[380px] border-b lg:border-b-0 lg:border-r border-stone-800/90 bg-[#0D0D11] flex flex-col max-h-[34vh] lg:max-h-none overflow-hidden">
-          <div className="flex lg:flex-col h-full">
-            {/* Mascot Real Photograph (cropped cleanly to trench-coat detective) */}
-            <div className="relative w-28 sm:w-36 lg:w-full lg:h-64 xl:h-72 shrink-0 bg-black overflow-hidden border-r lg:border-r-0 lg:border-b border-stone-800">
+        {/* Left/Top Narrator Panel — The Inspector (Automatic Narrative + Zero-Spoiler AI Chat & Live Voice) */}
+        <aside
+          className={`shrink-0 lg:w-[350px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-stone-800/90 bg-[#0D0D11] flex flex-col overflow-hidden ${
+            inspectorTab === 'chat' ? 'max-h-[48vh] lg:max-h-none' : 'max-h-[40vh] lg:max-h-none'
+          }`}
+        >
+          <div className="flex lg:flex-col h-full min-h-0">
+            {/* Inspector Portrait */}
+            <div
+              className={`relative shrink-0 bg-black overflow-hidden border-r lg:border-r-0 lg:border-b transition-all ${
+                isInspectorSpeaking
+                  ? 'border-[#C4A46B] shadow-[inset_0_0_24px_rgba(196,164,107,0.35)]'
+                  : 'border-stone-800'
+              } ${
+                inspectorTab === 'chat'
+                  ? 'w-20 sm:w-24 lg:w-full lg:h-36 xl:h-40'
+                  : 'w-24 sm:w-32 lg:w-full lg:h-60 xl:h-68'
+              }`}
+            >
               <SafeImage
                 src={game.mascotImageUrl}
                 alt={game.mascotName}
                 fallbackLabel="Detetive"
                 loading="eager"
-                style={{ objectPosition: game.mascotObjectPosition || '77% 22%' }}
-                className="w-full h-full object-cover contrast-110 brightness-90"
+                style={{ objectPosition: game.mascotObjectPosition || '50% 15%' }}
+                className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D11] via-[#0D0D11]/20 to-transparent" />
-              <div className="hidden lg:block absolute bottom-3 left-4 right-4">
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D11] via-transparent to-transparent" />
+              {liveStatus === 'connected' && (
+                <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] text-[9px] font-mono font-bold uppercase tracking-wider border ${
+                      isInspectorSpeaking
+                        ? 'bg-[#C4A46B]/95 border-[#E0C289] text-[#0B0B0D]'
+                        : 'bg-[#0B0B0D]/85 border-emerald-700/80 text-emerald-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isInspectorSpeaking ? 'bg-[#0B0B0D] animate-pulse' : 'bg-emerald-400 animate-pulse'
+                      }`}
+                    />
+                    {isInspectorSpeaking ? 'A falar' : isMuted ? 'Micro mudo' : 'Em chamada'}
+                  </span>
+                </div>
+              )}
+              <div className="hidden lg:block absolute bottom-2.5 left-4 right-4">
                 <div className="font-mono text-[10px] uppercase tracking-widest text-[#C4A46B]">
                   {game.mascotTitle}
                 </div>
@@ -1112,52 +1657,361 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
               </div>
             </div>
 
-            {/* Detective Spoken Dialogue */}
-            <div
-              onClick={() => {
-                if (isTyping) setTypedLength(fullSpeech.length);
-              }}
-              className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 flex flex-col justify-between gap-3 cursor-pointer"
-              title={isTyping ? 'Clique para mostrar o texto completo' : undefined}
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 lg:hidden">
-                  <span className="font-cinzel text-xs font-bold text-[#F2EFE9]">
-                    {game.mascotName}
-                  </span>
-                  <span className="font-mono text-[9px] uppercase tracking-wider text-[#C4A46B]">
-                    {activeStep.docCode}
-                  </span>
-                </div>
-
-                <div className="text-xs sm:text-sm leading-relaxed text-[#EBE6DC] font-sans">
-                  <span>"{visibleSpeech}</span>
-                  {isTyping && (
-                    <span className="inline-block w-1.5 h-3.5 bg-[#991B1B] ml-0.5 align-middle animate-pulse" />
+            {/* Right/Bottom container with Voice Bar + Relato vs Conversar tabs */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+              {/* Persistent Voice Call Bar — stays live while flipping envelopes */}
+              <div className="shrink-0 px-2.5 py-2 border-b border-stone-800 bg-[#0A0A0D] space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  {liveStatus === 'connected' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        aria-label={isMuted ? 'Ativar microfone' : 'Silenciar microfone'}
+                        className={`flex-1 py-1.5 px-2 rounded-[2px] border text-[10px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          isMuted
+                            ? 'bg-amber-950/60 border-amber-700 text-amber-200'
+                            : 'bg-emerald-950/50 border-emerald-700/80 text-emerald-200 hover:bg-emerald-900/50'
+                        }`}
+                      >
+                        {isMuted ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}
+                        <span className="truncate">{isMuted ? 'Micro mudo' : 'A ouvir'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopLiveVoice}
+                        aria-label="Desligar chamada de voz"
+                        className="py-1.5 px-2.5 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <PhoneOff className="w-3 h-3" />
+                        <span className="hidden sm:inline">Desligar</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleToggleLiveVoice}
+                        disabled={liveStatus === 'connecting'}
+                        className="flex-1 py-1.5 px-2.5 rounded-[2px] border border-[#C4A46B]/60 bg-[#171410] hover:bg-[#221D15] disabled:opacity-60 text-[#E5C98E] text-[10px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {liveStatus === 'connecting' ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Mic className="w-3 h-3" />
+                        )}
+                        <span className="truncate">
+                          {liveStatus === 'connecting' ? 'A ligar voz...' : 'Falar por voz'}
+                        </span>
+                      </button>
+                      <select
+                        value={voiceName}
+                        onChange={(e) => setVoiceName(e.target.value as InspectorMaleVoice)}
+                        aria-label="Escolher voz masculina do inspetor"
+                        title="Voz masculina do inspetor"
+                        className="h-[28px] max-w-[110px] rounded-[2px] border border-stone-700 bg-[#121216] px-1.5 text-[9px] font-mono text-stone-300 focus:outline-none focus:border-[#C4A46B]"
+                      >
+                        {INSPECTOR_VOICE_OPTIONS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </>
                   )}
-                  <span>"</span>
                 </div>
 
-                {isTyping && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTypedLength(fullSpeech.length);
-                    }}
-                    className="text-[10px] font-mono uppercase tracking-wider text-stone-500 hover:text-[#C4A46B] cursor-pointer"
-                  >
-                    Mostrar tudo →
-                  </button>
+                {/* Live Envelope Knowledge Indicator */}
+                <div className="flex items-center justify-between gap-2 text-[9px] font-mono text-stone-400">
+                  <span className="truncate">
+                    Lê até:{' '}
+                    <strong className="text-[#C4A46B]">
+                      {syncedBadge?.maxUnlockedDocCode || maxUnlockedPlayableDocCode}
+                    </strong>{' '}
+                    ({unlockedPlayableCount}/{playableSteps.length})
+                  </span>
+                  <span className="shrink-0 text-stone-500">Zero spoilers</span>
+                </div>
+
+                {liveStatus === 'connected' && (liveUserLine || liveInspectorLine) && (
+                  <div className="rounded-[2px] border border-stone-800 bg-[#121216] px-2 py-1.5 space-y-1 max-h-20 overflow-y-auto text-[10px] leading-snug">
+                    {liveUserLine && (
+                      <p className="text-stone-400 truncate">
+                        <strong className="text-stone-300">Você:</strong> {liveUserLine}
+                      </p>
+                    )}
+                    {liveInspectorLine && (
+                      <p className="text-[#E6E0D6]">
+                        <strong className="text-[#C4A46B]">{game.mascotName}:</strong>{' '}
+                        {liveInspectorLine}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {voiceError && (
+                  <div className="rounded-[2px] border border-red-900 bg-red-950/50 px-2 py-1.5 text-[9px] font-mono text-red-200 leading-snug">
+                    {voiceError}
+                  </div>
                 )}
               </div>
 
-              {activeStep.mascotNote && (
-                <div className="hidden sm:block border-t border-stone-800 pt-3 text-[11px] font-mono text-[#C4A46B]/90 leading-relaxed">
-                  <span className="uppercase tracking-wider font-bold text-stone-400">
-                    Nota do Inspetor:{' '}
-                  </span>
-                  {activeStep.mascotNote}
+              {/* Compact Tab Switcher */}
+              <div className="shrink-0 grid grid-cols-2 border-b border-stone-800 bg-[#0A0A0D] text-[10px] font-mono uppercase tracking-wider">
+                <button
+                  type="button"
+                  onClick={() => setInspectorTab('story')}
+                  className={`py-2 px-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                    inspectorTab === 'story'
+                      ? 'border-[#991B1B] text-[#F2EFE9] bg-[#121216] font-bold'
+                      : 'border-transparent text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <BookOpen className="w-3 h-3" />
+                  <span>Relato</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectorTab('chat')}
+                  className={`py-2 px-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                    inspectorTab === 'chat'
+                      ? 'border-[#C4A46B] text-[#F2EFE9] bg-[#121216] font-bold'
+                      : 'border-transparent text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <MessageSquare className="w-3 h-3 text-[#C4A46B]" />
+                  <span>Conversar</span>
+                </button>
+              </div>
+
+              {inspectorTab === 'story' ? (
+                <div
+                  onClick={() => {
+                    if (isTyping) setTypedLength(fullSpeech.length);
+                  }}
+                  className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 flex flex-col justify-between gap-3 cursor-pointer"
+                  title={isTyping ? 'Clique para mostrar o texto completo' : undefined}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 lg:hidden">
+                      <span className="font-cinzel text-xs font-bold text-[#F2EFE9]">
+                        {game.mascotName}
+                      </span>
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[#C4A46B]">
+                        {activeStep.docCode}
+                      </span>
+                    </div>
+
+                    <div className="text-xs sm:text-sm leading-relaxed text-[#EBE6DC] font-sans">
+                      <span>"{visibleSpeech}</span>
+                      {isTyping && (
+                        <span className="inline-block w-1.5 h-3.5 bg-[#991B1B] ml-0.5 align-middle animate-pulse" />
+                      )}
+                      <span>"</span>
+                    </div>
+
+                    {/* TTS Playback Controls for current envelope briefing */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => playTtsText(`story:${activeStep.id}`, fullSpeech)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-stone-700 bg-[#141419] hover:border-[#C4A46B] text-[9px] font-mono uppercase tracking-wider text-stone-200 cursor-pointer"
+                      >
+                        {ttsLoadingKey === `story:${activeStep.id}` ? (
+                          <Loader2 className="w-2.5 h-2.5 animate-spin text-[#C4A46B]" />
+                        ) : ttsPlayingKey === `story:${activeStep.id}` ? (
+                          <Square className="w-2.5 h-2.5 text-[#C4A46B]" />
+                        ) : (
+                          <Volume2 className="w-2.5 h-2.5 text-[#C4A46B]" />
+                        )}
+                        <span>
+                          {ttsPlayingKey === `story:${activeStep.id}` ? 'Parar voz' : 'Ouvir relato'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !autoReadSpeech;
+                          setAutoReadSpeech(next);
+                          if (!next) stopTtsPlayback();
+                        }}
+                        title="Ler automaticamente o relato ao abrir cada envelope"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border text-[9px] font-mono uppercase tracking-wider cursor-pointer ${
+                          autoReadSpeech
+                            ? 'border-[#C4A46B] bg-[#C4A46B]/15 text-[#E5C98E]'
+                            : 'border-stone-800 bg-[#101014] text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {autoReadSpeech ? (
+                          <Volume2 className="w-2.5 h-2.5" />
+                        ) : (
+                          <VolumeX className="w-2.5 h-2.5" />
+                        )}
+                        <span>Auto-ler</span>
+                      </button>
+
+                      {isTyping && (
+                        <button
+                          type="button"
+                          onClick={() => setTypedLength(fullSpeech.length)}
+                          className="ml-auto text-[9px] font-mono uppercase tracking-wider text-stone-500 hover:text-[#C4A46B] cursor-pointer"
+                        >
+                          Mostrar tudo →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {activeStep.mascotNote && (
+                      <div className="hidden sm:block border-t border-stone-800 pt-3 text-[11px] font-mono text-[#C4A46B]/90 leading-relaxed">
+                        <span className="uppercase tracking-wider font-bold text-stone-400">
+                          Nota do Inspetor:{' '}
+                        </span>
+                        {activeStep.mascotNote}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInspectorTab('chat');
+                      }}
+                      className="w-full py-2 px-3 rounded-[2px] border border-stone-700/90 bg-[#141419] hover:border-[#C4A46B] text-[10px] font-mono uppercase tracking-wider text-[#C4A46B] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <MessageSquare className="w-3 h-3" />
+                      <span>Escrever ao Inspetor</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 min-h-0 flex flex-col bg-[#0B0B0F]">
+                  <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+                    {chatMessages.length === 0 ? (
+                      <div className="space-y-2.5 py-1">
+                        <p className="text-[11px] font-mono text-stone-400 leading-relaxed">
+                          "Ainda não fechei este caso, colega. Que pista ou contradição quer discutir comigo?"
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            'No que devo reparar aqui?',
+                            'Resume esta etapa',
+                            'Que contradições já temos?'
+                          ].map((prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              onClick={() => handleSendChat(prompt)}
+                              className="px-2 py-1 rounded-[2px] border border-stone-700 bg-[#141419] hover:border-[#C4A46B] text-[10px] font-mono text-stone-300 hover:text-[#F2EFE9] transition-colors cursor-pointer text-left"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      chatMessages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className={`rounded-[2px] px-3 py-2 text-xs leading-relaxed ${
+                            msg.role === 'user'
+                              ? 'ml-6 bg-[#1C1616] border border-[#991B1B]/60 text-[#F2EFE9]'
+                              : 'mr-4 bg-[#141419] border border-stone-800 text-[#E6E0D6]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="text-[9px] font-mono uppercase tracking-wider text-stone-500">
+                              {msg.role === 'user' ? 'Você' : game.mascotName}
+                            </span>
+                            {msg.role === 'assistant' && (
+                              <button
+                                type="button"
+                                onClick={() => playTtsText(`msg:${msg.id}`, msg.text)}
+                                aria-label="Ouvir resposta do inspetor"
+                                title="Ouvir com voz do inspetor"
+                                className="text-stone-500 hover:text-[#C4A46B] cursor-pointer"
+                              >
+                                {ttsLoadingKey === `msg:${msg.id}` ? (
+                                  <Loader2 className="w-3 h-3 animate-spin text-[#C4A46B]" />
+                                ) : ttsPlayingKey === `msg:${msg.id}` ? (
+                                  <Square className="w-3 h-3 text-[#C4A46B]" />
+                                ) : (
+                                  <Volume2 className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          <p className="whitespace-pre-wrap">{msg.text}</p>
+                        </div>
+                      ))
+                    )}
+
+                    {isSendingChat && (
+                      <div className="mr-4 rounded-[2px] px-3 py-2 bg-[#141419] border border-stone-800 text-[11px] font-mono text-[#C4A46B] flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>A consultar os apontamentos...</span>
+                      </div>
+                    )}
+
+                    {chatError && (
+                      <div className="rounded-[2px] border border-red-900 bg-red-950/50 px-2.5 py-2 text-[10px] font-mono text-red-200 leading-snug">
+                        {chatError}
+                      </div>
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {/* Chat Composer */}
+                  <div className="shrink-0 p-2.5 border-t border-stone-800 bg-[#0D0D11] space-y-1.5">
+                    <div className="flex items-end gap-1.5">
+                      <textarea
+                        rows={1}
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleSendChat();
+                          }
+                        }}
+                        maxLength={600}
+                        placeholder="Pergunte sobre pistas, álibis ou termos..."
+                        className="flex-1 min-h-[34px] max-h-20 rounded-[2px] bg-[#0A0A0C] border border-stone-700 px-2.5 py-1.5 text-xs text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-[#C4A46B] resize-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSendChat()}
+                        disabled={isSendingChat || !chatInput.trim()}
+                        aria-label="Enviar mensagem ao inspetor"
+                        className="h-[34px] px-3 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] disabled:opacity-40 text-white flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between text-[9px] font-mono text-stone-500">
+                      <span>Apenas envelopes já abertos</span>
+                      {chatMessages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMessages([]);
+                            setChatError(null);
+                            if (!isAdminPreview) {
+                              caseGameStorage.clearInspectorChat(game.caseId);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          Limpar
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

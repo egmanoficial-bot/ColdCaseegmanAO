@@ -17,6 +17,14 @@ import {
 
 const LOCAL_OVERRIDE_PREFIX = 'coldcase_game_override_';
 const LOCAL_PROGRESS_PREFIX = 'coldcase_game_progress_';
+const LOCAL_CHAT_PREFIX = 'coldcase_game_chat_';
+
+export interface StoredInspectorMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+}
 
 export interface GameSaveResult {
   success: boolean;
@@ -173,7 +181,7 @@ function sanitizeConfigForSave(config: CaseGameConfig) {
     caseNumber: (config.caseNumber || 'CASO Nº 000B').trim().slice(0, 40),
     caseTitle: (config.caseTitle || 'A Página Virada').trim().slice(0, 180),
     mascotImageUrl: (config.mascotImageUrl || '').trim().slice(0, 1000),
-    mascotObjectPosition: (config.mascotObjectPosition || '77% 22%').trim().slice(0, 40),
+    mascotObjectPosition: (config.mascotObjectPosition || '50% 15%').trim().slice(0, 40),
     mascotName: (config.mascotName || 'Inspetor-Chefe').trim().slice(0, 80),
     mascotTitle: (config.mascotTitle || 'Divisão de Homicídios').trim().slice(0, 140),
     estimatedDurationLabel: (config.estimatedDurationLabel || '60 a 120 min').trim().slice(0, 80),
@@ -209,12 +217,58 @@ function sanitizeConfigForSave(config: CaseGameConfig) {
   };
 }
 
+function applyDefaultSuspectPhotos(
+  suspects: GameSuspectEntry[],
+  defaultSuspects: GameSuspectEntry[]
+): GameSuspectEntry[] {
+  return suspects.map((s) => {
+    if (s.photoUrl && s.photoUrl.trim()) return s;
+    const match = defaultSuspects.find((d) => d.id === s.id || d.code === s.code);
+    if (match?.photoUrl) {
+      return { ...s, photoUrl: match.photoUrl };
+    }
+    return s;
+  });
+}
+
+function applyBalancedQuizUpgrade(
+  questions: CaseGameConfig['questions'],
+  defaultQuestions: CaseGameConfig['questions']
+): CaseGameConfig['questions'] {
+  const hasOldObviousLength = questions.some((q) =>
+    q.options?.some(
+      (o) =>
+        o.label.includes('cujo travão solto só quem fazia a manutenção sabia operar') ||
+        o.label.includes('descobriu a cena já consumada (deixando a bota 43 pós-chuva)')
+    )
+  );
+  if (hasOldObviousLength) {
+    return defaultQuestions;
+  }
+  return questions;
+}
+
 function readLocalOverride(caseId: string): CaseGameConfig | null {
   try {
     const raw = localStorage.getItem(getOverrideKey(caseId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CaseGameConfig;
     if (parsed && parsed.caseId === caseId && Array.isArray(parsed.steps)) {
+      const defaults = createPaginaViradaDefaultGame(caseId);
+      if (
+        !parsed.mascotImageUrl ||
+        parsed.mascotImageUrl === '/assets/aistudio/hero_detective_board.jpg' ||
+        parsed.mascotImageUrl === '/assets/cases/pagina-virada/inspetor_sombra.jpg'
+      ) {
+        parsed.mascotImageUrl = '/assets/aistudio/98ea1f95-2ca5-4523-a37f-ebc1248ad91d_cd1aaaf5.png';
+        parsed.mascotObjectPosition = '50% 15%';
+      }
+      if (Array.isArray(parsed.suspects)) {
+        parsed.suspects = applyDefaultSuspectPhotos(parsed.suspects, defaults.suspects);
+      }
+      if (Array.isArray(parsed.questions)) {
+        parsed.questions = applyBalancedQuizUpgrade(parsed.questions, defaults.questions);
+      }
       return parsed;
     }
   } catch {
@@ -247,11 +301,18 @@ function parseFirestoreGame(data: Record<string, unknown>, caseId: string): Case
     caseNumber: typeof data.caseNumber === 'string' ? data.caseNumber : base.caseNumber,
     caseTitle: typeof data.caseTitle === 'string' ? data.caseTitle : base.caseTitle,
     mascotImageUrl:
-      typeof data.mascotImageUrl === 'string' && data.mascotImageUrl.trim()
+      typeof data.mascotImageUrl === 'string' &&
+      data.mascotImageUrl.trim() &&
+      data.mascotImageUrl !== '/assets/aistudio/hero_detective_board.jpg' &&
+      data.mascotImageUrl !== '/assets/cases/pagina-virada/inspetor_sombra.jpg'
         ? data.mascotImageUrl
         : base.mascotImageUrl,
     mascotObjectPosition:
-      typeof data.mascotObjectPosition === 'string' && data.mascotObjectPosition.trim()
+      typeof data.mascotImageUrl === 'string' &&
+      (data.mascotImageUrl === '/assets/aistudio/hero_detective_board.jpg' ||
+        data.mascotImageUrl === '/assets/cases/pagina-virada/inspetor_sombra.jpg')
+        ? base.mascotObjectPosition
+        : typeof data.mascotObjectPosition === 'string' && data.mascotObjectPosition.trim()
         ? data.mascotObjectPosition
         : base.mascotObjectPosition,
     mascotName: typeof data.mascotName === 'string' ? data.mascotName : base.mascotName,
@@ -265,9 +326,14 @@ function parseFirestoreGame(data: Record<string, unknown>, caseId: string): Case
         ? data.lineupImageUrl
         : base.lineupImageUrl,
     steps: Array.isArray(data.steps) ? (data.steps as GameStep[]) : base.steps,
-    suspects: Array.isArray(data.suspects) ? (data.suspects as GameSuspectEntry[]) : base.suspects,
+    suspects: Array.isArray(data.suspects)
+      ? applyDefaultSuspectPhotos(data.suspects as GameSuspectEntry[], base.suspects)
+      : base.suspects,
     questions: Array.isArray(data.questions)
-      ? (data.questions as CaseGameConfig['questions'])
+      ? applyBalancedQuizUpgrade(
+          data.questions as CaseGameConfig['questions'],
+          base.questions
+        )
       : base.questions,
     solution:
       data.solution && typeof data.solution === 'object'
@@ -472,6 +538,36 @@ export const caseGameStorage = {
   clearPlayerProgress(caseId: string): void {
     try {
       localStorage.removeItem(getProgressKey(caseId));
+    } catch {
+      // Ignore storage errors
+    }
+  },
+
+  loadInspectorChat(caseId: string): StoredInspectorMessage[] {
+    try {
+      const raw = localStorage.getItem(`${LOCAL_CHAT_PREFIX}${caseId}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.slice(-30);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  },
+
+  saveInspectorChat(caseId: string, messages: StoredInspectorMessage[]): void {
+    try {
+      localStorage.setItem(`${LOCAL_CHAT_PREFIX}${caseId}`, JSON.stringify(messages.slice(-30)));
+    } catch {
+      // Ignore storage errors
+    }
+  },
+
+  clearInspectorChat(caseId: string): void {
+    try {
+      localStorage.removeItem(`${LOCAL_CHAT_PREFIX}${caseId}`);
     } catch {
       // Ignore storage errors
     }
