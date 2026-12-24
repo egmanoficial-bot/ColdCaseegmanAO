@@ -3,6 +3,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import crypto from 'crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
@@ -16,7 +17,9 @@ import {
 } from './server/inspectorService.ts';
 import { attachInspectorLiveWs } from './server/inspectorLiveWs.ts';
 import {
-  parseCasePdfWithAi,
+  parseCasePdfFileWithAi,
+  parseCasePdfPageImagesWithAi,
+  parseCasePdfTextWithAi,
   runAdminAssistantChat
 } from './server/adminAssistantService.ts';
 
@@ -645,45 +648,212 @@ async function startServer() {
     }
   );
 
-  // Admin-only PDF ingestion for Assistente Administrativo (raw binary, before express.json)
+  // Admin-only PDF ingestion for Assistente Administrativo (streamed to temp file, no 15 MB cap)
   app.post(
     '/api/admin/assistant/parse-pdf',
     verifySameOrigin,
     requireAdmin,
-    express.raw({
-      type: ['application/pdf', 'application/octet-stream'],
-      limit: '15mb'
-    }),
     async (req: AuthenticatedRequest, res: Response) => {
+      req.setTimeout(10 * 60 * 1000);
+      res.setTimeout(10 * 60 * 1000);
+
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`admin-pdf:${ip}`, 15, 10 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'Limite temporário de leitura de PDFs atingido. Aguarde alguns minutos.'
+        });
+        return;
+      }
+
+      // Stream PDF directly to a temporary file on disk to avoid buffering large PDFs in RAM.
+      // Hard safety ceiling matches Gemini Files API's 2 GB maximum.
+      const MAX_GEMINI_FILES_API_BYTES = 2 * 1024 * 1024 * 1024;
+      const tmpPath = path.join(os.tmpdir(), `coldcase_pdf_${crypto.randomUUID()}.pdf`);
+      let totalBytes = 0;
+      let headerChecked = false;
+      let headerChunks: Buffer[] = [];
+
+      interface StreamPdfError extends Error {
+        httpStatus?: number;
+        userMessage?: string;
+      }
+
       try {
-        const ip = getClientIp(req);
-        if (!checkRateLimit(`admin-pdf:${ip}`, 15, 10 * 60 * 1000)) {
-          res.status(429).json({
-            error: 'Limite de leitura de PDFs atingido. Aguarde alguns minutos.'
+        await new Promise<void>((resolve, reject) => {
+          const out = fs.createWriteStream(tmpPath, { flags: 'wx' });
+          let settled = false;
+
+          const finishError = (err: Error, status = 500, userMessage?: string) => {
+            if (settled) return;
+            settled = true;
+            const streamErr = err as StreamPdfError;
+            if (userMessage) {
+              streamErr.httpStatus = status;
+              streamErr.userMessage = userMessage;
+            }
+            req.unpipe(out);
+            out.destroy();
+            req.resume();
+            reject(streamErr);
+          };
+
+          out.on('error', (err) => {
+            const code = (err as NodeJS.ErrnoException)?.code;
+            if (code === 'ENOSPC') {
+              finishError(
+                err,
+                507,
+                'Espaço temporário insuficiente no servidor para processar um PDF tão grande agora.'
+              );
+              return;
+            }
+            finishError(err);
           });
-          return;
-        }
-        const buf = req.body;
-        if (!Buffer.isBuffer(buf) || buf.length < 16) {
+
+          req.on('aborted', () => {
+            finishError(new Error('Upload aborted by client'), 499, 'Envio do PDF cancelado.');
+          });
+
+          req.on('error', (err) => {
+            finishError(err);
+          });
+
+          req.on('data', (chunk: Buffer) => {
+            totalBytes += chunk.length;
+            if (totalBytes > MAX_GEMINI_FILES_API_BYTES) {
+              finishError(
+                new Error('PDF exceeds Gemini Files API 2 GB limit'),
+                413,
+                'Este PDF excede o limite técnico máximo da API Gemini (2 GB).'
+              );
+              return;
+            }
+            if (!headerChecked) {
+              headerChunks.push(chunk);
+              const combined = Buffer.concat(headerChunks);
+              if (combined.length >= 5) {
+                headerChecked = true;
+                headerChunks = [];
+                if (combined.subarray(0, 5).toString('ascii') !== '%PDF-') {
+                  finishError(
+                    new Error('Invalid PDF header'),
+                    400,
+                    'O ficheiro enviado não parece ser um PDF válido.'
+                  );
+                }
+              }
+            }
+          });
+
+          out.on('finish', () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          });
+
+          req.pipe(out);
+        });
+
+        if (totalBytes < 16 || !headerChecked) {
           res.status(400).json({ error: 'Ficheiro PDF vazio ou inválido.' });
           return;
         }
-        if (buf.length > 15 * 1024 * 1024) {
-          res.status(413).json({ error: 'O PDF excede o limite máximo de 15 MB.' });
-          return;
-        }
+
         const mode = req.query.mode === 'solution' ? 'solution' : 'case';
         const rawFileName = decodeURIComponent(String(req.headers['x-file-name'] || 'caso.pdf'));
-        const result = await parseCasePdfWithAi(buf, mode, rawFileName);
+        const result = await parseCasePdfFileWithAi(tmpPath, totalBytes, mode, rawFileName);
         if (!result.ok) {
           res.status(result.status).json({ error: result.error });
           return;
         }
         res.json({ draft: result.draft });
       } catch (err) {
+        const streamErr = err as StreamPdfError;
+        if (streamErr?.httpStatus && streamErr?.userMessage) {
+          if (!res.headersSent) {
+            res.status(streamErr.httpStatus).json({ error: streamErr.userMessage });
+          }
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Falha ao processar o PDF.';
         console.error('Admin PDF parse error:', msg);
-        res.status(500).json({ error: 'Falha ao ler o PDF neste momento.' });
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Falha ao ler o PDF neste momento.' });
+        }
+      } finally {
+        await fs.promises.unlink(tmpPath).catch(() => {
+          // Ignore if temp file was never created or already deleted
+        });
+      }
+    }
+  );
+
+  // Admin-only extracted PDF text ingestion (bypasses proxy binary size limits for large PDFs)
+  app.post(
+    '/api/admin/assistant/parse-text',
+    verifySameOrigin,
+    requireAdmin,
+    express.json({ limit: '8mb' }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(`admin-pdf-text:${ip}`, 25, 10 * 60 * 1000)) {
+          res.status(429).json({
+            error: 'Limite temporário de leitura de PDFs atingido. Aguarde alguns minutos.'
+          });
+          return;
+        }
+        const body = (req.body || {}) as Record<string, unknown>;
+        const text = typeof body.text === 'string' ? body.text : '';
+        const numPages = Number(body.numPages) || 1;
+        const mode = body.mode === 'solution' ? 'solution' : 'case';
+        const fileName = typeof body.fileName === 'string' ? body.fileName : 'caso.pdf';
+        const result = await parseCasePdfTextWithAi(text, numPages, mode, fileName);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        res.json({ draft: result.draft });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao processar texto do PDF.';
+        console.error('Admin PDF text parse error:', msg);
+        res.status(500).json({ error: 'Falha ao interpretar o texto do PDF.' });
+      }
+    }
+  );
+
+  // Admin-only scanned PDF page-images fallback (handles large scanned PDFs safely under HTTP limits)
+  app.post(
+    '/api/admin/assistant/parse-pages',
+    verifySameOrigin,
+    requireAdmin,
+    express.json({ limit: '12mb' }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(`admin-pdf-pages:${ip}`, 15, 10 * 60 * 1000)) {
+          res.status(429).json({
+            error: 'Limite temporário de leitura de PDFs digitalizados atingido. Aguarde alguns minutos.'
+          });
+          return;
+        }
+        const body = (req.body || {}) as Record<string, unknown>;
+        const pages = Array.isArray(body.pages)
+          ? (body.pages as Array<{ pageNumber: number; base64: string }>)
+          : [];
+        const totalPages = Number(body.totalPages) || pages.length || 1;
+        const mode = body.mode === 'solution' ? 'solution' : 'case';
+        const fileName = typeof body.fileName === 'string' ? body.fileName : 'caso.pdf';
+        const result = await parseCasePdfPageImagesWithAi(pages, totalPages, mode, fileName);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        res.json({ draft: result.draft });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao processar páginas do PDF.';
+        console.error('Admin PDF pages parse error:', msg);
+        res.status(500).json({ error: 'Falha ao interpretar as páginas digitalizadas do PDF.' });
       }
     }
   );

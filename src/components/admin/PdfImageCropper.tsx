@@ -90,7 +90,7 @@ export const PdfImageCropper: React.FC<PdfImageCropperProps> = ({
           return;
         }
         setPdfDoc(doc);
-        setPageCount(Math.min(doc.numPages, 40));
+        setPageCount(doc.numPages);
         setCurrentPage(1);
       })
       .catch(() => {

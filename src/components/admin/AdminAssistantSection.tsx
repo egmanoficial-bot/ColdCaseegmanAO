@@ -39,6 +39,10 @@ import {
 } from '../../utils/schedule';
 import { PdfImageCropper, CropTarget } from './PdfImageCropper';
 import { SafeImage } from '../SafeImage';
+import {
+  extractTextFromPdfFile,
+  renderPdfPagesAsJpegs
+} from '../../utils/pdfClientExtract';
 
 interface AdminAssistantSectionProps {
   cases: ColdCaseItem[];
@@ -190,6 +194,7 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
   const [casePdfFile, setCasePdfFile] = useState<File | null>(null);
   const [solutionPdfName, setSolutionPdfName] = useState<string | null>(null);
   const [isParsingPdf, setIsParsingPdf] = useState<'case' | 'solution' | null>(null);
+  const [parsingStatus, setParsingStatus] = useState<string>('');
   const [isCommitting, setIsCommitting] = useState(false);
   const [uploadingField, setUploadingField] = useState<'cover' | 'victim' | 'evidence' | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
@@ -251,10 +256,6 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
       setChatError('Selecione um ficheiro PDF válido.');
       return;
     }
-    if (file.size > 15 * 1024 * 1024) {
-      setChatError('O PDF excede o limite de 15 MB.');
-      return;
-    }
 
     const token = await authService.getAuthToken();
     if (!token) {
@@ -264,85 +265,162 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
 
     setChatError(null);
     setIsParsingPdf(mode);
+    setParsingStatus('A preparar o PDF...');
     if (mode === 'case') setCasePdfFile(file);
     else setSolutionPdfName(file.name);
 
+    const fileSizeMb = (file.size / (1024 * 1024)).toFixed(2);
     appendMessage({
       id: `u_pdf_${Date.now()}`,
       role: 'user',
       text:
         mode === 'case'
-          ? `PDF do caso enviado: "${file.name}" (${(file.size / (1024 * 1024)).toFixed(2)} MB). Extraia a estrutura completa.`
-          : `PDF da solução enviado: "${file.name}". Extraia o cofre privado e gere 6 perguntas equilibradas.`,
+          ? `PDF do caso enviado: "${file.name}" (${fileSizeMb} MB). Extraia a estrutura completa.`
+          : `PDF da solução enviado: "${file.name}" (${fileSizeMb} MB). Extraia o cofre privado e gere 6 perguntas equilibradas.`,
       createdAt: new Date().toISOString()
     });
 
-    try {
-      const res = await fetch(`/api/admin/assistant/parse-pdf?mode=${mode}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/pdf',
-          'X-File-Name': encodeURIComponent(file.name),
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${token}`
-        },
-        body: file
-      });
+    type ParsedDraftPayload = {
+      caseNumber?: string;
+      title?: string;
+      subtitle?: string;
+      category?: CaseCategory;
+      countryRegion?: string;
+      location?: string;
+      crimeDate?: string;
+      shortSummary?: string;
+      fullDescription?: string;
+      difficulty?: CaseDifficulty;
+      estimatedDuration?: string;
+      playerCount?: string;
+      minPlayers?: number;
+      maxPlayers?: number;
+      priceKz?: number;
+      isPromotional?: boolean;
+      includedItems?: string[];
+      victims?: VictimProfile[];
+      investigationDocs?: Array<{
+        title: string;
+        category: InvestigationDocument['category'];
+        previewSnippet: string;
+        securityLevel: InvestigationDocument['securityLevel'];
+      }>;
+      vault?: Partial<AdminCaseDraft['vault']>;
+      quizQuestions?: DraftQuizQuestion[];
+      summaryMessage?: string;
+    };
 
-      const data = (await res.json().catch(() => ({}))) as {
-        draft?: {
-          caseNumber: string;
-          title: string;
-          subtitle: string;
-          category: CaseCategory;
-          countryRegion: string;
-          location: string;
-          crimeDate: string;
-          shortSummary: string;
-          fullDescription: string;
-          difficulty: CaseDifficulty;
-          estimatedDuration: string;
-          playerCount: string;
-          minPlayers: number;
-          maxPlayers: number;
-          priceKz: number;
-          isPromotional: boolean;
-          includedItems: string[];
-          victims: VictimProfile[];
-          investigationDocs: Array<{
-            title: string;
-            category: InvestigationDocument['category'];
-            previewSnippet: string;
-            securityLevel: InvestigationDocument['securityLevel'];
-          }>;
-          vault: AdminCaseDraft['vault'];
-          quizQuestions: DraftQuizQuestion[];
-          summaryMessage: string;
-        };
-        error?: string;
-      };
+    try {
+      let res: Response;
+      let extractedCharCount = 0;
+      let extractedText = '';
+      let extractedPages = 1;
+
+      try {
+        const textRes = await extractTextFromPdfFile(file, (label) => setParsingStatus(label));
+        extractedText = textRes.text;
+        extractedPages = textRes.numPages;
+        extractedCharCount = textRes.charCount;
+      } catch (extractErr) {
+        console.warn('Browser PDF text extraction failed, trying server fallback:', extractErr);
+      }
+
+      if (extractedCharCount >= 180) {
+        // Fast path: send compact extracted text JSON (works for 50–500 MB photo-heavy PDFs)
+        setParsingStatus(`A estruturar o dossiê (${extractedPages} págs.) com a IA...`);
+        res = await fetch('/api/admin/assistant/parse-text', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            text: extractedText,
+            numPages: extractedPages,
+            mode,
+            fileName: file.name
+          })
+        });
+      } else if (file.size <= 20 * 1024 * 1024) {
+        // Scanned/image-only PDF under 20 MB: send raw binary to server
+        setParsingStatus(`PDF digitalizado (${fileSizeMb} MB) — a ler no servidor...`);
+        res = await fetch(`/api/admin/assistant/parse-pdf?mode=${mode}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-File-Name': encodeURIComponent(file.name),
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${token}`
+          },
+          body: file
+        });
+      } else {
+        // Large scanned PDF (>20 MB): render compressed JPEG pages in browser to stay under HTTP limits
+        const rendered = await renderPdfPagesAsJpegs(file, (label) => setParsingStatus(label));
+        if (rendered.pages.length === 0) {
+          setChatError('Não foi possível extrair texto nem imagens legíveis deste PDF.');
+          return;
+        }
+        setParsingStatus(`A interpretar ${rendered.pages.length} páginas digitalizadas com a IA...`);
+        res = await fetch('/api/admin/assistant/parse-pages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            pages: rendered.pages,
+            totalPages: rendered.totalPages,
+            mode,
+            fileName: file.name
+          })
+        });
+      }
+
+      const rawText = await res.text();
+      let data: { draft?: ParsedDraftPayload; error?: string } = {};
+      try {
+        data = JSON.parse(rawText) as { draft?: ParsedDraftPayload; error?: string };
+      } catch {
+        // Non-JSON response (e.g., proxy HTML 413/502/504)
+      }
 
       if (!res.ok || !data.draft) {
-        setChatError(data.error || 'Não foi possível ler este PDF.');
+        const fallbackMsg =
+          res.status === 413
+            ? 'O envio ultrapassou o limite HTTP do servidor/proxy para este ficheiro.'
+            : res.status === 502 || res.status === 504
+              ? `Tempo limite ou falha temporária do servidor (HTTP ${res.status}). Tente novamente.`
+              : `Não foi possível ler este PDF (HTTP ${res.status}).`;
+        setChatError(data.error || fallbackMsg);
         return;
       }
 
       const ext = data.draft;
+      const extVault = ext.vault || {};
+      const extVictims = Array.isArray(ext.victims) ? ext.victims : [];
+      const extDocs = Array.isArray(ext.investigationDocs) ? ext.investigationDocs : [];
+      const extItems = Array.isArray(ext.includedItems) ? ext.includedItems : [];
+      const extQuiz = Array.isArray(ext.quizQuestions) ? ext.quizQuestions : [];
+
       if (mode === 'solution') {
         setDraft((prev) => ({
           ...prev,
           vault: {
-            culpritName: ext.vault.culpritName || prev.vault.culpritName,
-            culpritMotive: ext.vault.culpritMotive || prev.vault.culpritMotive,
-            howItHappened: ext.vault.howItHappened || prev.vault.howItHappened,
-            brokenAlibiProof: ext.vault.brokenAlibiProof || prev.vault.brokenAlibiProof,
+            culpritName: extVault.culpritName || prev.vault.culpritName,
+            culpritMotive: extVault.culpritMotive || prev.vault.culpritMotive,
+            howItHappened: extVault.howItHappened || prev.vault.howItHappened,
+            brokenAlibiProof: extVault.brokenAlibiProof || prev.vault.brokenAlibiProof,
             stepByStepChronology:
-              ext.vault.stepByStepChronology.length > 0
-                ? ext.vault.stepByStepChronology
+              Array.isArray(extVault.stepByStepChronology) &&
+              extVault.stepByStepChronology.length > 0
+                ? extVault.stepByStepChronology
                 : prev.vault.stepByStepChronology,
-            adminPrivateNotes: ext.vault.adminPrivateNotes || prev.vault.adminPrivateNotes
+            adminPrivateNotes: extVault.adminPrivateNotes || prev.vault.adminPrivateNotes
           },
-          quizQuestions: ext.quizQuestions.length > 0 ? ext.quizQuestions : prev.quizQuestions
+          quizQuestions: extQuiz.length > 0 ? extQuiz : prev.quizQuestions
         }));
         setStudioTab('vault');
       } else {
@@ -363,22 +441,34 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
           minPlayers: ext.minPlayers || prev.minPlayers,
           maxPlayers: ext.maxPlayers || prev.maxPlayers,
           priceKz: typeof ext.priceKz === 'number' ? ext.priceKz : prev.priceKz,
-          isPromotional: ext.isPromotional,
-          includedItems: ext.includedItems.length > 0 ? ext.includedItems : prev.includedItems,
+          isPromotional:
+            typeof ext.isPromotional === 'boolean' ? ext.isPromotional : prev.isPromotional,
+          includedItems: extItems.length > 0 ? extItems : prev.includedItems,
           victims:
-            ext.victims.length > 0
-              ? ext.victims.map((v, i) => ({
+            extVictims.length > 0
+              ? extVictims.map((v, i) => ({
                   ...v,
                   id: `vic_${Date.now()}_${i}`,
                   photoUrl: prev.victims[i]?.photoUrl || ''
                 }))
               : prev.victims,
-          investigationDocs: ext.investigationDocs.map((d, i) => ({
+          investigationDocs: extDocs.map((d, i) => ({
             ...d,
             id: `doc_${Date.now()}_${i}`
           })),
-          vault: ext.vault.culpritName ? ext.vault : prev.vault,
-          quizQuestions: ext.quizQuestions.length > 0 ? ext.quizQuestions : prev.quizQuestions
+          vault: extVault.culpritName
+            ? {
+                culpritName: extVault.culpritName || '',
+                culpritMotive: extVault.culpritMotive || '',
+                howItHappened: extVault.howItHappened || '',
+                brokenAlibiProof: extVault.brokenAlibiProof || '',
+                stepByStepChronology: Array.isArray(extVault.stepByStepChronology)
+                  ? extVault.stepByStepChronology
+                  : [],
+                adminPrivateNotes: extVault.adminPrivateNotes || ''
+              }
+            : prev.vault,
+          quizQuestions: extQuiz.length > 0 ? extQuiz : prev.quizQuestions
         }));
         setStudioTab('crop');
       }
@@ -393,10 +483,17 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
             : 'Ficha completa preenchida no Estúdio ao lado! Agora pode recortar a capa e a foto da vítima diretamente no separador "Recortar Fotos (PDF)".'),
         createdAt: new Date().toISOString()
       });
-    } catch {
-      setChatError('Erro de ligação ao ler o PDF. Tente novamente.');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : '';
+      console.error('PDF upload/parse error:', err);
+      setChatError(
+        detail && detail !== 'Failed to fetch'
+          ? `Falha ao ler o PDF: ${detail}`
+          : 'Falha de ligação ao enviar o PDF. Tente novamente ou verifique se a internet/sessão está ativa.'
+      );
     } finally {
       setIsParsingPdf(null);
+      setParsingStatus('');
     }
   };
 
@@ -887,7 +984,7 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               <span>
                 {isParsingPdf
-                  ? 'A ler o PDF e a estruturar o dossiê completo...'
+                  ? parsingStatus || 'A ler o PDF e a estruturar o dossiê completo...'
                   : 'A analisar a plataforma...'}
               </span>
             </div>

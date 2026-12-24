@@ -1,6 +1,8 @@
+import fs from 'fs';
 import { getGeminiTextClient } from './inspectorService.ts';
 
 const ADMIN_AI_MODEL = 'gemini-3.5-flash-lite';
+const INLINE_PDF_THRESHOLD_BYTES = 10 * 1024 * 1024;
 
 const VALID_CATEGORIES = [
   'Homicídio',
@@ -80,6 +82,19 @@ function formatGeminiError(err: unknown): { status: number; error: string } {
       status: 503,
       error:
         'Chave GEMINI_API_KEY inválida ou sem permissão. Verifique no Render (Environment Variables) ou em Settings > Secrets.'
+    };
+  }
+  const lower = msg.toLowerCase();
+  if (lower.includes('page') && (lower.includes('1000') || lower.includes('exceed') || lower.includes('limit'))) {
+    return {
+      status: 400,
+      error: 'A API Gemini aceita até 1.000 páginas por PDF. Divida o documento em partes menores e tente novamente.'
+    };
+  }
+  if (lower.includes('file too large') || lower.includes('exceeds maximum') || lower.includes('payload too large')) {
+    return {
+      status: 413,
+      error: 'Este PDF excede o limite técnico máximo da API Gemini (2 GB via Files API).'
     };
   }
   return {
@@ -412,8 +427,43 @@ const PDF_EXTRACTION_SCHEMA = {
   required: ['caseNumber', 'title', 'category', 'shortSummary', 'fullDescription', 'summaryMessage']
 };
 
-export async function parseCasePdfWithAi(
-  pdfBuffer: Buffer,
+async function isPdfHeaderValid(filePath: string): Promise<boolean> {
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    const header = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(header, 0, 16, 0);
+    if (bytesRead < 5) return false;
+    return header.subarray(0, 5).toString('ascii') === '%PDF-';
+  } finally {
+    await fh.close();
+  }
+}
+
+function buildPdfExtractionPrompt(mode: 'case' | 'solution', fileName: string, extraNote = ''): string {
+  const safeName = cleanStr(fileName, 120) || 'caso.pdf';
+  const noteBlock = extraNote ? `\n${extraNote}` : '';
+  if (mode === 'solution') {
+    return `Analise este PDF de SOLUÇÃO ("${safeName}") de um caso criminal do catálogo COLD CASE.${noteBlock}
+Extraia exclusivamente os dados para o COFRE PRIVADO (vault: culpritName, culpritMotive, howItHappened, brokenAlibiProof, stepByStepChronology, adminPrivateNotes) e crie 6 perguntas equilibradas (quizQuestions) para encerramento do caso.
+REGRA ESSENCIAL PARA AS PERGUNTAS: TODAS as alternativas (certa e erradas) de cada pergunta devem ter comprimento muito semelhante (mesmo número aproximado de palavras/caracteres) e igual nível de detalhe investigativo, para que a resposta correta NUNCA seja óbvia.
+Escreva tudo em português natural e preencha summaryMessage com um resumo curto (2–3 frases) para o administrador.`;
+  }
+  return `Analise este PDF de DOSSIÊ CRIMINAL ("${safeName}") da plataforma COLD CASE e extraia toda a informação estruturada para publicar no site.${noteBlock}
+REGRAS IMPORTANTES:
+1. NUNCA revele o culpado, motivo final ou solução dentro de shortSummary, fullDescription, previewSnippet ou evidenceSuggestions (todos esses campos são PÚBLICOS no catálogo).
+2. Se o PDF contiver solução/envelope selado, coloque esses segredos APENAS dentro de vault (cofre privado do administrador).
+3. Extraia todas as vítimas encontradas (nome, idade aproximada inteira, ocupação, biografia, circunstâncias, data, local).
+4. Em investigationDocs liste os principais documentos/laudos/interrogatórios/câmaras encontrados, com trechos curtos sem spoiler.
+5. Em evidenceSuggestions sugira até 6 legendas úteis de fotos/páginas do PDF que o administrador pode recortar para capa, vítima ou galeria pública.
+6. Em includedItems liste os itens que compõem o dossiê.
+7. Se houver solução no PDF, gere também 6 perguntas equilibradas em quizQuestions (TODAS as alternativas com tamanho e nível de detalhe semelhantes para não entregar a resposta certa).
+8. Escreva shortSummary envolvente (máx 260 caracteres) e fullDescription editorial bem estruturada em português natural (2 a 4 parágrafos).
+9. Se não houver preço no documento, use priceKz: 0. Em summaryMessage resuma ao administrador o que foi encontrado e que fotos vale a pena recortar (informe números de página se visíveis).`;
+}
+
+export async function parseCasePdfTextWithAi(
+  extractedText: string,
+  numPages: number,
   mode: 'case' | 'solution',
   fileName: string
 ): Promise<{ ok: true; draft: ExtractedCaseDraft } | { ok: false; status: number; error: string }> {
@@ -427,7 +477,159 @@ export async function parseCasePdfWithAi(
     };
   }
 
-  if (pdfBuffer.length < 16 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+  const text = cleanStr(extractedText, 450_000);
+  if (text.length < 40) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Texto insuficiente extraído do PDF.'
+    };
+  }
+
+  const prompt = buildPdfExtractionPrompt(
+    mode,
+    fileName,
+    `Total de páginas do PDF: ${clampInt(numPages, 1, 5000, 1)}.`
+  );
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: ADMIN_AI_MODEL,
+      input: [
+        {
+          type: 'text',
+          text: `${prompt}\n\nCONTEÚDO COMPLETO EXTRAÍDO DO PDF:\n${text}`
+        }
+      ],
+      system_instruction:
+        'Você é o Assistente Editorial e Investigativo da plataforma COLD CASE. Responda exclusivamente em JSON válido seguindo o schema fornecido, sempre em português natural e rigoroso.',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: PDF_EXTRACTION_SCHEMA
+      },
+      generation_config: { thinking_level: 'low' },
+      store: false
+    });
+
+    const parsed = parseJsonObjectSafe(interaction.output_text);
+    if (!parsed) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Não foi possível estruturar os dados deste PDF. Tente novamente.'
+      };
+    }
+
+    return {
+      ok: true,
+      draft: sanitizeExtractedDraft(parsed)
+    };
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return { ok: false, status: formatted.status, error: formatted.error };
+  }
+}
+
+export async function parseCasePdfPageImagesWithAi(
+  pages: Array<{ pageNumber: number; base64: string }>,
+  totalPages: number,
+  mode: 'case' | 'solution',
+  fileName: string
+): Promise<{ ok: true; draft: ExtractedCaseDraft } | { ok: false; status: number; error: string }> {
+  const ai = getGeminiTextClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'A chave GEMINI_API_KEY não está definida neste servidor. No Render, adicione-a em Environment → Environment Variables (no AI Studio, em Settings > Secrets).'
+    };
+  }
+
+  const validPages = pages
+    .slice(0, 24)
+    .filter((p) => p && typeof p.base64 === 'string' && p.base64.length > 50);
+
+  if (validPages.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Nenhuma página visual válida recebida do PDF.'
+    };
+  }
+
+  const prompt = buildPdfExtractionPrompt(
+    mode,
+    fileName,
+    `As imagens abaixo correspondem às páginas digitalizadas do PDF (${validPages.length} de ${clampInt(totalPages, 1, 5000, validPages.length)} páginas).`
+  );
+
+  const inputBlocks: Array<
+    | { type: 'image'; mime_type: 'image/jpeg'; data: string }
+    | { type: 'text'; text: string }
+  > = [];
+  for (const p of validPages) {
+    inputBlocks.push({ type: 'text', text: `PÁGINA ${clampInt(p.pageNumber, 1, 5000, 1)}:` });
+    inputBlocks.push({
+      type: 'image',
+      mime_type: 'image/jpeg',
+      data: p.base64
+    });
+  }
+  inputBlocks.push({ type: 'text', text: prompt });
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: ADMIN_AI_MODEL,
+      input: inputBlocks,
+      system_instruction:
+        'Você é o Assistente Editorial e Investigativo da plataforma COLD CASE. Responda exclusivamente em JSON válido seguindo o schema fornecido, sempre em português natural e rigoroso.',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: PDF_EXTRACTION_SCHEMA
+      },
+      generation_config: { thinking_level: 'low' },
+      store: false
+    });
+
+    const parsed = parseJsonObjectSafe(interaction.output_text);
+    if (!parsed) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Não foi possível estruturar os dados das páginas digitalizadas.'
+      };
+    }
+
+    return {
+      ok: true,
+      draft: sanitizeExtractedDraft(parsed)
+    };
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return { ok: false, status: formatted.status, error: formatted.error };
+  }
+}
+
+export async function parseCasePdfFileWithAi(
+  filePath: string,
+  fileSizeBytes: number,
+  mode: 'case' | 'solution',
+  fileName: string
+): Promise<{ ok: true; draft: ExtractedCaseDraft } | { ok: false; status: number; error: string }> {
+  const ai = getGeminiTextClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'A chave GEMINI_API_KEY não está definida neste servidor. No Render, adicione-a em Environment → Environment Variables (no AI Studio, em Settings > Secrets).'
+    };
+  }
+
+  if (fileSizeBytes < 16 || !(await isPdfHeaderValid(filePath))) {
     return {
       ok: false,
       status: 400,
@@ -435,33 +637,59 @@ export async function parseCasePdfWithAi(
     };
   }
 
-  const prompt =
-    mode === 'solution'
-      ? `Analise este PDF de SOLUÇÃO ("${cleanStr(fileName, 120)}") de um caso criminal do catálogo COLD CASE.
-Extraia exclusivamente os dados para o COFRE PRIVADO (vault: culpritName, culpritMotive, howItHappened, brokenAlibiProof, stepByStepChronology, adminPrivateNotes) e crie 6 perguntas equilibradas (quizQuestions) para encerramento do caso.
-REGRA ESSENCIAL PARA AS PERGUNTAS: TODAS as alternativas (certa e erradas) de cada pergunta devem ter comprimento muito semelhante (mesmo número aproximado de palavras/caracteres) e igual nível de detalhe investigativo, para que a resposta correta NUNCA seja óbvia.
-Escreva tudo em português natural e preencha summaryMessage com um resumo curto (2–3 frases) para o administrador.`
-      : `Analise este PDF de DOSSIÊ CRIMINAL ("${cleanStr(fileName, 120)}") da plataforma COLD CASE e extraia toda a informação estruturada para publicar no site.
-REGRAS IMPORTANTES:
-1. NUNCA revele o culpado, motivo final ou solução dentro de shortSummary, fullDescription, previewSnippet ou evidenceSuggestions (todos esses campos são PÚBLICOS no catálogo).
-2. Se o PDF contiver solução/envelope selado, coloque esses segredos APENAS dentro de vault (cofre privado do administrador).
-3. Extraia todas as vítimas encontradas (nome, idade aproximada inteira, ocupação, biografia, circunstâncias, data, local).
-4. Em investigationDocs liste os principais documentos/laudos/interrogatórios/câmaras encontrados, com trechos curtos sem spoiler.
-5. Em evidenceSuggestions sugira até 6 legendas úteis de fotos/páginas do PDF que o administrador pode recortar para capa, vítima ou galeria pública.
-6. Em includedItems liste os itens que compõem o dossiê.
-7. Se houver solução no PDF, gere também 6 perguntas equilibradas em quizQuestions (TODAS as alternativas com tamanho e nível de detalhe semelhantes para não entregar a resposta certa).
-8. Escreva shortSummary envolvente (máx 260 caracteres) e fullDescription editorial bem estruturada em português natural (2 a 4 parágrafos).
-9. Se não houver preço no documento, use priceKz: 0. Em summaryMessage resuma ao administrador o que foi encontrado e que fotos vale a pena recortar (informe números de página se visíveis).`;
+  const prompt = buildPdfExtractionPrompt(mode, fileName);
+
+  let uploadedRemoteName: string | null = null;
 
   try {
+    let documentBlock:
+      | { type: 'document'; mime_type: 'application/pdf'; data: string }
+      | { type: 'document'; mime_type: 'application/pdf'; uri: string };
+
+    if (fileSizeBytes <= INLINE_PDF_THRESHOLD_BYTES) {
+      const pdfBuffer = await fs.promises.readFile(filePath);
+      documentBlock = {
+        type: 'document',
+        mime_type: 'application/pdf',
+        data: pdfBuffer.toString('base64')
+      };
+    } else {
+      let uploaded = await ai.files.upload({
+        file: filePath,
+        config: {
+          mimeType: 'application/pdf',
+          displayName: cleanStr(fileName, 120) || 'caso.pdf'
+        }
+      });
+      uploadedRemoteName = uploaded.name || null;
+
+      // Wait briefly if Gemini is still indexing a large PDF
+      let attempts = 0;
+      while (uploaded.state === 'PROCESSING' && uploaded.name && attempts < 30) {
+        await new Promise((r) => setTimeout(r, 2000));
+        uploaded = await ai.files.get({ name: uploaded.name });
+        attempts += 1;
+      }
+
+      if (uploaded.state === 'FAILED' || !uploaded.uri) {
+        return {
+          ok: false,
+          status: 502,
+          error: 'A API Gemini não conseguiu processar este PDF grande. Tente dividir o ficheiro ou exportar novamente em PDF.'
+        };
+      }
+
+      documentBlock = {
+        type: 'document',
+        mime_type: 'application/pdf',
+        uri: uploaded.uri
+      };
+    }
+
     const interaction = await ai.interactions.create({
       model: ADMIN_AI_MODEL,
       input: [
-        {
-          type: 'document',
-          mime_type: 'application/pdf',
-          data: pdfBuffer.toString('base64')
-        },
+        documentBlock,
         {
           type: 'text',
           text: prompt
@@ -494,6 +722,12 @@ REGRAS IMPORTANTES:
   } catch (err) {
     const formatted = formatGeminiError(err);
     return { ok: false, status: formatted.status, error: formatted.error };
+  } finally {
+    if (uploadedRemoteName) {
+      await ai.files.delete({ name: uploadedRemoteName }).catch(() => {
+        // Ignore cleanup errors for temporary remote files
+      });
+    }
   }
 }
 
