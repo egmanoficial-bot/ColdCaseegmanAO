@@ -27,19 +27,21 @@ import {
 } from 'lucide-react';
 import {
   CaseGameConfig,
+  GameDetectiveProfile,
   GameImageAsset,
   GameStep,
-  GameSuspectEntry
+  GameSuspectEntry,
+  InspectorVoiceName
 } from '../../types/game';
 import {
   caseGameStorage,
   StoredInspectorMessage
 } from '../../services/caseGameStorage';
 import {
-  INSPECTOR_VOICE_OPTIONS,
+  getDefaultVoiceForGender,
+  getVoiceOptionsForGender,
   InspectorCasePayload,
   InspectorLiveVoiceClient,
-  InspectorMaleVoice,
   LiveVoiceStatus,
   requestInspectorTtsAudio
 } from '../../services/inspectorVoice';
@@ -50,6 +52,10 @@ interface InteractiveCaseGameProps {
   onClose: () => void;
   /** Preview mode ignores blocking lock on restart confirm and shows subtle admin badge */
   isAdminPreview?: boolean;
+  /** Free preview lock for paid games: allows only Step 0 and prompts unlock for steps 1+ */
+  isPreviewLocked?: boolean;
+  totalStepsCount?: number;
+  onRequestUnlock?: () => void;
 }
 
 function renderMultilineText(text: string, className?: string) {
@@ -68,12 +74,18 @@ function renderMultilineText(text: string, className?: string) {
 export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
   game,
   onClose,
-  isAdminPreview = false
+  isAdminPreview = false,
+  isPreviewLocked = false,
+  totalStepsCount,
+  onRequestUnlock
 }) => {
   const orderedSteps = useMemo(
     () => [...game.steps].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
     [game.steps]
   );
+  const effectiveTotalSteps = isPreviewLocked
+    ? Math.max(orderedSteps.length, totalStepsCount || game.totalStepsCount || 1)
+    : orderedSteps.length;
 
   const initialProgress = useMemo(
     () => caseGameStorage.loadPlayerProgress(game.caseId),
@@ -115,8 +127,46 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
   const [chatError, setChatError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Voice settings & state (all masculine voices)
-  const [voiceName, setVoiceName] = useState<InspectorMaleVoice>(() => {
+  // Resolve 1 or 2 lead detectives (supports both legacy single mascot* fields and new detectives array)
+  const availableDetectives = useMemo<GameDetectiveProfile[]>(() => {
+    if (Array.isArray(game.detectives) && game.detectives.length > 0) {
+      return game.detectives.slice(0, 2);
+    }
+    return [
+      {
+        id: 'detective-1',
+        name: game.mascotName,
+        title: game.mascotTitle,
+        photoUrl: game.mascotImageUrl,
+        objectPosition: game.mascotObjectPosition || '50% 15%',
+        gender: 'male',
+        voiceName: 'Charon'
+      }
+    ];
+  }, [
+    game.detectives,
+    game.mascotImageUrl,
+    game.mascotName,
+    game.mascotObjectPosition,
+    game.mascotTitle
+  ]);
+
+  const [activeDetectiveIndex, setActiveDetectiveIndex] = useState(0);
+  const safeDetectiveIdx =
+    activeDetectiveIndex < availableDetectives.length ? activeDetectiveIndex : 0;
+  const activeDetective = availableDetectives[safeDetectiveIdx];
+  const activeVoiceOptions = useMemo(
+    () => getVoiceOptionsForGender(activeDetective.gender),
+    [activeDetective.gender]
+  );
+
+  // Voice settings & state (matches active detective's gender)
+  const [voiceName, setVoiceName] = useState<InspectorVoiceName>(() => {
+    const initialDet =
+      Array.isArray(game.detectives) && game.detectives.length > 0
+        ? game.detectives[0]
+        : null;
+    if (initialDet?.voiceName) return initialDet.voiceName;
     try {
       const saved = localStorage.getItem('coldcase_inspector_voice');
       if (saved === 'Charon' || saved === 'Orus' || saved === 'Fenrir') return saved;
@@ -125,6 +175,17 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
     }
     return 'Charon';
   });
+
+  // Sync voice when switching detective or when game config updates
+  useEffect(() => {
+    const allowedIds = new Set(activeVoiceOptions.map((o) => o.id));
+    if (activeDetective.voiceName && allowedIds.has(activeDetective.voiceName)) {
+      setVoiceName(activeDetective.voiceName);
+    } else if (!allowedIds.has(voiceName)) {
+      setVoiceName(getDefaultVoiceForGender(activeDetective.gender));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDetective.id, activeDetective.gender, activeDetective.voiceName]);
   const [autoReadSpeech, setAutoReadSpeech] = useState<boolean>(() => {
     try {
       return localStorage.getItem('coldcase_inspector_autoread') === '1';
@@ -275,6 +336,11 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
   }, [game.solution.scoreBands, quizScore]);
 
   const goToStep = (targetIdx: number) => {
+    if (isPreviewLocked && targetIdx >= 1) {
+      setDrawerMode('none');
+      onRequestUnlock?.();
+      return;
+    }
     const safe = clampStep(targetIdx);
     // Strictly keep solution sealed until quiz is submitted
     if (
@@ -297,6 +363,10 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
 
   const handleNext = () => {
     if (!activeStep) return;
+    if (isPreviewLocked) {
+      onRequestUnlock?.();
+      return;
+    }
     if (activeStep.kind === 'quiz' && !quizSubmitted) {
       setQuizValidationMsg(
         'Selecione a sua resposta em todas as 6 perguntas e clique em "Quebrar Selo e Ver Solução".'
@@ -414,6 +484,25 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
     }
   }, [voiceName]);
 
+  const handleSelectDetective = useCallback(
+    (idx: number) => {
+      if (idx === safeDetectiveIdx || idx < 0 || idx >= availableDetectives.length) return;
+      stopTtsPlayback();
+      if (liveStatus === 'connected' || liveStatus === 'connecting') {
+        stopLiveVoice();
+        setVoiceError(
+          `Chamada encerrada ao trocar para ${availableDetectives[idx].name}. Clique em "Falar por voz" para ligar.`
+        );
+      } else {
+        setVoiceError(null);
+      }
+      setActiveDetectiveIndex(idx);
+      const nextDet = availableDetectives[idx];
+      setVoiceName(nextDet.voiceName || getDefaultVoiceForGender(nextDet.gender));
+    },
+    [availableDetectives, liveStatus, safeDetectiveIdx, stopLiveVoice, stopTtsPlayback]
+  );
+
   useEffect(() => {
     try {
       localStorage.setItem('coldcase_inspector_autoread', autoReadSpeech ? '1' : '0');
@@ -506,8 +595,9 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
       return {
         caseNumber: game.caseNumber,
         caseTitle: game.caseTitle,
-        mascotName: game.mascotName,
-        mascotTitle: game.mascotTitle,
+        mascotName: activeDetective.name,
+        mascotTitle: activeDetective.title,
+        mascotGender: activeDetective.gender,
         currentStepIndex: currIdx,
         highestUnlockedStepIndex: highIdx,
         totalPlayableSteps: playableSteps.length,
@@ -520,12 +610,13 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
       };
     },
     [
+      activeDetective.gender,
+      activeDetective.name,
+      activeDetective.title,
       activeStep,
       currentStepIndex,
       game.caseNumber,
       game.caseTitle,
-      game.mascotName,
-      game.mascotTitle,
       game.suspects,
       highestUnlockedStepIndex,
       orderedSteps,
@@ -552,17 +643,17 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
       stopTtsPlayback();
       setVoiceError(null);
 
-      const cacheKey = `${voiceName}::${clean}`;
+      const cacheKey = `${activeDetective.gender}::${voiceName}::${clean}`;
       let audioUrl = ttsCacheRef.current.get(cacheKey);
       if (!audioUrl) {
         setTtsLoadingKey(key);
         try {
-          audioUrl = await requestInspectorTtsAudio(clean, voiceName);
+          audioUrl = await requestInspectorTtsAudio(clean, voiceName, activeDetective.gender);
           ttsCacheRef.current.set(cacheKey, audioUrl);
         } catch (err) {
           setTtsLoadingKey(null);
           setVoiceError(
-            err instanceof Error ? err.message : 'Não foi possível gerar a voz do inspetor.'
+            err instanceof Error ? err.message : 'Não foi possível gerar a voz do responsável.'
           );
           return;
         }
@@ -591,7 +682,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
         setVoiceError('Clique no botão "Ouvir" para autorizar a reprodução de áudio.');
       });
     },
-    [stopTtsPlayback, ttsLoadingKey, ttsPlayingKey, voiceName]
+    [activeDetective.gender, stopTtsPlayback, ttsLoadingKey, ttsPlayingKey, voiceName]
   );
 
   // Auto-read step monologue when flipping envelopes (skipped during live voice call)
@@ -1530,9 +1621,14 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                   Prévia Admin
                 </span>
               )}
+              {isPreviewLocked && !isAdminPreview && (
+                <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-950 border border-amber-700 text-amber-300 font-mono text-[9px] uppercase">
+                  Prévia Grátis · Etapa 1
+                </span>
+              )}
             </div>
             <div className="text-[10px] font-mono text-stone-400 tabular-nums">
-              Etapa {currentStepIndex + 1} de {orderedSteps.length} · {activeStep.docCode}
+              Etapa {currentStepIndex + 1} de {effectiveTotalSteps} · {activeStep.docCode}
             </div>
           </div>
         </div>
@@ -1621,11 +1717,11 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
               }`}
             >
               <SafeImage
-                src={game.mascotImageUrl}
-                alt={game.mascotName}
+                src={activeDetective.photoUrl}
+                alt={activeDetective.name}
                 fallbackLabel="Detetive"
                 loading="eager"
-                style={{ objectPosition: game.mascotObjectPosition || '50% 15%' }}
+                style={{ objectPosition: activeDetective.objectPosition || '50% 15%' }}
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D11] via-transparent to-transparent" />
@@ -1648,17 +1744,46 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                 </div>
               )}
               <div className="hidden lg:block absolute bottom-2.5 left-4 right-4">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-[#C4A46B]">
-                  {game.mascotTitle}
+                <div className="font-mono text-[10px] uppercase tracking-widest text-[#C4A46B] truncate">
+                  {activeDetective.title}
                 </div>
-                <div className="font-cinzel text-lg font-bold text-[#F2EFE9]">
-                  {game.mascotName}
+                <div className="font-cinzel text-lg font-bold text-[#F2EFE9] truncate">
+                  {activeDetective.name}
                 </div>
               </div>
             </div>
 
-            {/* Right/Bottom container with Voice Bar + Relato vs Conversar tabs */}
+            {/* Right/Bottom container with Switcher + Voice Bar + Relato vs Conversar tabs */}
             <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+              {/* Dual Detective Switcher (shown only when 2 detectives are assigned to this case) */}
+              {availableDetectives.length > 1 && (
+                <div className="shrink-0 grid grid-cols-2 border-b border-stone-800 bg-[#08080B] p-1 gap-1">
+                  {availableDetectives.map((det, idx) => {
+                    const isActive = idx === safeDetectiveIdx;
+                    return (
+                      <button
+                        key={det.id || idx}
+                        type="button"
+                        onClick={() => handleSelectDetective(idx)}
+                        className={`flex items-center gap-1.5 px-2 py-1 rounded-[2px] border text-left transition-colors cursor-pointer min-w-0 ${
+                          isActive
+                            ? 'border-[#C4A46B] bg-[#1C1810] text-[#F2EFE9]'
+                            : 'border-stone-800 bg-[#0F0F13] text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                        }`}
+                      >
+                        <SafeImage
+                          src={det.photoUrl}
+                          alt={det.name}
+                          className="w-5 h-5 rounded-full object-cover object-top shrink-0 border border-stone-700"
+                        />
+                        <span className="truncate text-[10px] font-mono font-bold">
+                          {det.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {/* Persistent Voice Call Bar — stays live while flipping envelopes */}
               <div className="shrink-0 px-2.5 py-2 border-b border-stone-800 bg-[#0A0A0D] space-y-1.5">
                 <div className="flex items-center gap-1.5">
@@ -1706,12 +1831,12 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                       </button>
                       <select
                         value={voiceName}
-                        onChange={(e) => setVoiceName(e.target.value as InspectorMaleVoice)}
-                        aria-label="Escolher voz masculina do inspetor"
-                        title="Voz masculina do inspetor"
+                        onChange={(e) => setVoiceName(e.target.value as InspectorVoiceName)}
+                        aria-label={`Escolher voz ${activeDetective.gender === 'female' ? 'feminina' : 'masculina'}`}
+                        title={`Voz ${activeDetective.gender === 'female' ? 'feminina da inspetora' : 'masculina do inspetor'}`}
                         className="h-[28px] max-w-[110px] rounded-[2px] border border-stone-700 bg-[#121216] px-1.5 text-[9px] font-mono text-stone-300 focus:outline-none focus:border-[#C4A46B]"
                       >
-                        {INSPECTOR_VOICE_OPTIONS.map((v) => (
+                        {activeVoiceOptions.map((v) => (
                           <option key={v.id} value={v.id}>
                             {v.label}
                           </option>
@@ -1742,7 +1867,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                     )}
                     {liveInspectorLine && (
                       <p className="text-[#E6E0D6]">
-                        <strong className="text-[#C4A46B]">{game.mascotName}:</strong>{' '}
+                        <strong className="text-[#C4A46B]">{activeDetective.name}:</strong>{' '}
                         {liveInspectorLine}
                       </p>
                     )}
@@ -1794,8 +1919,8 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 lg:hidden">
-                      <span className="font-cinzel text-xs font-bold text-[#F2EFE9]">
-                        {game.mascotName}
+                      <span className="font-cinzel text-xs font-bold text-[#F2EFE9] truncate">
+                        {activeDetective.name}
                       </span>
                       <span className="font-mono text-[9px] uppercase tracking-wider text-[#C4A46B]">
                         {activeStep.docCode}
@@ -1925,7 +2050,7 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span className="text-[9px] font-mono uppercase tracking-wider text-stone-500">
-                              {msg.role === 'user' ? 'Você' : game.mascotName}
+                              {msg.role === 'user' ? 'Você' : activeDetective.name}
                             </span>
                             {msg.role === 'assistant' && (
                               <button
@@ -2097,8 +2222,10 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                   </p>
                   {orderedSteps.map((st, idx) => {
                     const isUnlocked =
-                      idx <= highestUnlockedStepIndex &&
-                      !(st.kind === 'solution' && !quizSubmitted);
+                      !isPreviewLocked
+                        ? idx <= highestUnlockedStepIndex &&
+                          !(st.kind === 'solution' && !quizSubmitted)
+                        : idx === 0;
                     const isCurrent = idx === currentStepIndex;
                     return (
                       <button
@@ -2124,6 +2251,34 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
                       </button>
                     );
                   })}
+                  {isPreviewLocked && effectiveTotalSteps > orderedSteps.length && (
+                    <div className="space-y-2 pt-1">
+                      {Array.from(
+                        { length: effectiveTotalSteps - orderedSteps.length },
+                        (_, offset) => orderedSteps.length + offset
+                      ).map((lockedIdx) => (
+                        <button
+                          key={`locked-step-${lockedIdx}`}
+                          type="button"
+                          onClick={() => {
+                            setDrawerMode('none');
+                            onRequestUnlock?.();
+                          }}
+                          className="w-full text-left px-3.5 py-3 rounded-[2px] border border-amber-900/40 bg-[#0C0C0F] hover:border-amber-700/70 text-stone-400 hover:text-amber-200 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-amber-500/80">
+                              {lockedIdx + 1}. Conteúdo Protegido
+                            </div>
+                            <div className="text-xs font-bold truncate mt-0.5">
+                              Desbloqueie o jogo para revelar
+                            </div>
+                          </div>
+                          <Lock className="w-3.5 h-3.5 shrink-0 text-amber-500/80" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col p-4 gap-3">
@@ -2168,22 +2323,27 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
         </button>
 
         <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto max-w-md py-1">
-          {orderedSteps.map((st, idx) => {
+          {Array.from({ length: effectiveTotalSteps }, (_, idx) => {
+            const st = orderedSteps[idx];
             const isUnlocked =
+              !isPreviewLocked &&
+              Boolean(st) &&
               idx <= highestUnlockedStepIndex &&
               !(st.kind === 'solution' && !quizSubmitted);
             return (
               <button
-                key={st.id}
+                key={st ? st.id : `locked-dot-${idx}`}
                 type="button"
-                disabled={!isUnlocked}
+                disabled={!isUnlocked && !(isPreviewLocked && idx >= 1)}
                 onClick={() => goToStep(idx)}
-                title={`${idx + 1}. ${st.docCode} — ${st.title}`}
+                title={st ? `${idx + 1}. ${st.docCode} — ${st.title}` : `${idx + 1}. Bloqueado`}
                 className={`h-2 rounded-[1px] transition-all ${
                   idx === currentStepIndex
                     ? 'w-7 bg-[#991B1B]'
                     : isUnlocked
                     ? 'w-2.5 bg-stone-500 hover:bg-[#C4A46B] cursor-pointer'
+                    : isPreviewLocked
+                    ? 'w-2 bg-amber-900/70 hover:bg-amber-600 cursor-pointer'
                     : 'w-2 bg-stone-800 cursor-not-allowed'
                 }`}
               />
@@ -2191,7 +2351,17 @@ export const InteractiveCaseGame: React.FC<InteractiveCaseGameProps> = ({
           })}
         </div>
 
-        {currentStepIndex < orderedSteps.length - 1 ? (
+        {isPreviewLocked ? (
+          <button
+            type="button"
+            onClick={() => onRequestUnlock?.()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[2px] bg-amber-600 hover:bg-amber-500 text-black text-xs font-mono font-bold uppercase tracking-wider cursor-pointer"
+          >
+            <Unlock className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Desbloquear Jogo Completo</span>
+            <span className="sm:hidden">Desbloquear</span>
+          </button>
+        ) : currentStepIndex < orderedSteps.length - 1 ? (
           activeStep.kind === 'quiz' && !quizSubmitted ? (
             <button
               type="button"

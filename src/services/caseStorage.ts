@@ -326,6 +326,12 @@ class CaseStorageService {
         typeof data.priceKz === 'number' && Number.isFinite(data.priceKz) && data.priceKz >= 0
           ? data.priceKz
           : 2500,
+      gamePriceKz:
+        typeof data.gamePriceKz === 'number' &&
+        Number.isFinite(data.gamePriceKz) &&
+        data.gamePriceKz >= 0
+          ? Math.round(data.gamePriceKz)
+          : null,
       evidenceImages: Array.isArray(data.evidenceImages) ? data.evidenceImages : [],
       investigationDocs: Array.isArray(data.investigationDocs) ? data.investigationDocs : [],
       includedItems: Array.isArray(data.includedItems) ? data.includedItems : [],
@@ -1009,6 +1015,13 @@ class CaseStorageService {
           ? Math.min(10000000, Math.round(rawKz))
           : 0;
       })(),
+      ...(typeof data.gamePriceKz === 'number' &&
+      Number.isFinite(data.gamePriceKz) &&
+      data.gamePriceKz >= 0
+        ? { gamePriceKz: Math.min(10000000, Math.round(data.gamePriceKz)) }
+        : data.gamePriceKz === null
+          ? { gamePriceKz: null }
+          : {}),
       evidenceImages: (data.evidenceImages || []).slice(0, 40).map((img, idx) => ({
         id: String(img.id || `ev-${Date.now()}-${idx}`).slice(0, 80),
         title: String(img.title || `Evidência ${idx + 1}`).slice(0, 160),
@@ -1092,14 +1105,17 @@ class CaseStorageService {
       };
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
-      if (
-        code === 'permission-denied' &&
-        newCaseData.isPromotional &&
-        Number(newCaseData.priceKz) > 0
-      ) {
-        throw new Error(
-          'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
-        );
+      if (code === 'permission-denied') {
+        if (typeof newCaseData.gamePriceKz === 'number') {
+          throw new Error(
+            'Para guardar um preço separado para o jogo interativo (gamePriceKz), publique as regras actualizadas do Firestore na Consola do Firebase.'
+          );
+        }
+        if (newCaseData.isPromotional && Number(newCaseData.priceKz) > 0) {
+          throw new Error(
+            'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
+          );
+        }
       }
       handleFirestoreError(error, OperationType.CREATE, casePath);
     }
@@ -1166,14 +1182,17 @@ class CaseStorageService {
       };
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
-      if (
-        code === 'permission-denied' &&
-        updates.isPromotional &&
-        Number(updates.priceKz ?? 0) > 0
-      ) {
-        throw new Error(
-          'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
-        );
+      if (code === 'permission-denied') {
+        if (typeof updates.gamePriceKz === 'number') {
+          throw new Error(
+            'Para guardar um preço separado para o jogo interativo (gamePriceKz), publique as regras actualizadas do Firestore na Consola do Firebase.'
+          );
+        }
+        if (updates.isPromotional && Number(updates.priceKz ?? 0) > 0) {
+          throw new Error(
+            'Para guardar um caso promocional com valor acima de 0 Kz, publique as regras actualizadas do Firestore (campo isPromotional).'
+          );
+        }
       }
       handleFirestoreError(error, OperationType.UPDATE, casePath);
     }

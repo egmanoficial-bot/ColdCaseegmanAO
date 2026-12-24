@@ -5,7 +5,7 @@ import { Modality, type LiveServerMessage } from '@google/genai';
 import {
   buildInspectorSystemInstruction,
   getGeminiLiveClient,
-  normalizeMaleVoice,
+  normalizeInspectorVoice,
   sanitizeInspectorContext
 } from './inspectorService.ts';
 
@@ -215,7 +215,7 @@ export function attachInspectorLiveWs(server: Server): void {
         isConnecting = true;
 
         const safeContext = sanitizeInspectorContext(msg.context || {});
-        const voiceName = normalizeMaleVoice(msg.voice);
+        const voiceName = normalizeInspectorVoice(msg.voice, safeContext.mascotGender);
         const systemInstruction = buildInspectorSystemInstruction(safeContext, {
           isVoiceMode: true
         });

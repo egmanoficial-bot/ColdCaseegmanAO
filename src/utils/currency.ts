@@ -60,6 +60,21 @@ export function isPromotionalCase(item: {
   return Boolean(item.isPromotional) || isFreeCasePrice(item.priceKz);
 }
 
+export function getEffectiveGamePriceKz(item: {
+  priceKz: number;
+  gamePriceKz?: number | null;
+}): number {
+  if (
+    typeof item.gamePriceKz === 'number' &&
+    Number.isFinite(item.gamePriceKz) &&
+    item.gamePriceKz >= 0
+  ) {
+    return Math.round(item.gamePriceKz);
+  }
+  const pdfPrice = Number(item.priceKz);
+  return Number.isFinite(pdfPrice) && pdfPrice >= 0 ? Math.round(pdfPrice) : 0;
+}
+
 export function convertPriceFromKz(
   priceKz: number,
   currency: SupportedCurrency

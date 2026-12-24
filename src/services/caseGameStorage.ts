@@ -5,11 +5,20 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
-  Timestamp
+  Timestamp,
+  writeBatch
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { ColdCaseItem } from '../types/case';
-import { CaseGameConfig, GameImageAsset, GameStep, GameSuspectEntry } from '../types/game';
+import {
+  CaseGameConfig,
+  DetectiveGender,
+  GameDetectiveProfile,
+  GameImageAsset,
+  GameStep,
+  GameSuspectEntry,
+  InspectorVoiceName
+} from '../types/game';
 import {
   createPaginaViradaDefaultGame,
   isPaginaViradaCase
@@ -174,10 +183,67 @@ function sanitizeSuspect(s: GameSuspectEntry, idx: number): GameSuspectEntry {
   return clean;
 }
 
+const MALE_VOICE_SET = new Set<InspectorVoiceName>(['Charon', 'Orus', 'Fenrir']);
+const FEMALE_VOICE_SET = new Set<InspectorVoiceName>(['Kore', 'Aoede', 'Leda']);
+
+function sanitizeDetectives(raw: unknown): GameDetectiveProfile[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 2)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((d, idx) => {
+      const gender: DetectiveGender = d.gender === 'female' ? 'female' : 'male';
+      const rawVoice = typeof d.voiceName === 'string' ? (d.voiceName as InspectorVoiceName) : '';
+      const validVoice: InspectorVoiceName =
+        gender === 'female'
+          ? FEMALE_VOICE_SET.has(rawVoice as InspectorVoiceName)
+            ? (rawVoice as InspectorVoiceName)
+            : 'Kore'
+          : MALE_VOICE_SET.has(rawVoice as InspectorVoiceName)
+            ? (rawVoice as InspectorVoiceName)
+            : 'Charon';
+      const defaultName =
+        gender === 'female' ? 'Inspetora Responsável' : 'Inspetor Responsável';
+      const profile: GameDetectiveProfile = {
+        id: String(d.id || `detective_${idx + 1}`).slice(0, 60),
+        name: String(d.name ?? '').trim().slice(0, 80) || defaultName,
+        title:
+          String(d.title ?? '').trim().slice(0, 140) ||
+          'Divisão de Homicídios · Arquivo Central',
+        photoUrl: String(d.photoUrl ?? '').trim().slice(0, 1000),
+        gender,
+        voiceName: validVoice
+      };
+      if (typeof d.objectPosition === 'string' && d.objectPosition.trim()) {
+        profile.objectPosition = d.objectPosition.trim().slice(0, 40);
+      }
+      return profile;
+    });
+}
+
 function sanitizeConfigForSave(config: CaseGameConfig) {
-  return {
+  const detectives = sanitizeDetectives(config.detectives);
+  const base: {
+    caseId: string;
+    enabled: boolean;
+    isPaid: boolean;
+    caseNumber: string;
+    caseTitle: string;
+    mascotImageUrl: string;
+    mascotObjectPosition: string;
+    mascotName: string;
+    mascotTitle: string;
+    detectives?: GameDetectiveProfile[];
+    estimatedDurationLabel: string;
+    lineupImageUrl: string;
+    steps: GameStep[];
+    suspects: GameSuspectEntry[];
+    questions: CaseGameConfig['questions'];
+    solution: CaseGameConfig['solution'];
+  } = {
     caseId: config.caseId.trim().slice(0, 128),
     enabled: Boolean(config.enabled),
+    isPaid: Boolean(config.isPaid),
     caseNumber: (config.caseNumber || 'CASO Nº 000B').trim().slice(0, 40),
     caseTitle: (config.caseTitle || 'A Página Virada').trim().slice(0, 180),
     mascotImageUrl: (config.mascotImageUrl || '').trim().slice(0, 1000),
@@ -215,6 +281,10 @@ function sanitizeConfigForSave(config: CaseGameConfig) {
       }))
     }
   };
+  if (detectives.length > 0) {
+    base.detectives = detectives;
+  }
+  return base;
 }
 
 function applyDefaultSuspectPhotos(
@@ -298,6 +368,7 @@ function parseFirestoreGame(data: Record<string, unknown>, caseId: string): Case
   return {
     caseId,
     enabled: typeof data.enabled === 'boolean' ? data.enabled : base.enabled,
+    isPaid: Boolean(data.isPaid),
     caseNumber: typeof data.caseNumber === 'string' ? data.caseNumber : base.caseNumber,
     caseTitle: typeof data.caseTitle === 'string' ? data.caseTitle : base.caseTitle,
     mascotImageUrl:
@@ -317,6 +388,7 @@ function parseFirestoreGame(data: Record<string, unknown>, caseId: string): Case
         : base.mascotObjectPosition,
     mascotName: typeof data.mascotName === 'string' ? data.mascotName : base.mascotName,
     mascotTitle: typeof data.mascotTitle === 'string' ? data.mascotTitle : base.mascotTitle,
+    detectives: Array.isArray(data.detectives) ? sanitizeDetectives(data.detectives) : undefined,
     estimatedDurationLabel:
       typeof data.estimatedDurationLabel === 'string'
         ? data.estimatedDurationLabel
@@ -343,18 +415,76 @@ function parseFirestoreGame(data: Record<string, unknown>, caseId: string): Case
   };
 }
 
+function parseFirestoreGameGeneric(data: Record<string, unknown>, caseId: string): CaseGameConfig | null {
+  if (data.enabled !== true) return null;
+  const parsedDetectives = Array.isArray(data.detectives)
+    ? sanitizeDetectives(data.detectives)
+    : undefined;
+  const solutionObj =
+    data.solution && typeof data.solution === 'object'
+      ? (data.solution as CaseGameConfig['solution'])
+      : {
+          culpritName: '',
+          culpritRole: '',
+          summary: '',
+          howItHappened: '',
+          motive: '',
+          nonCulpritLies: '',
+          closingMessage: '',
+          scoreBands: []
+        };
+  return {
+    caseId,
+    enabled: true,
+    isPaid: Boolean(data.isPaid),
+    caseNumber: typeof data.caseNumber === 'string' ? data.caseNumber : 'CASO',
+    caseTitle: typeof data.caseTitle === 'string' ? data.caseTitle : 'Dossiê Interativo',
+    mascotImageUrl:
+      typeof data.mascotImageUrl === 'string' && data.mascotImageUrl.trim()
+        ? data.mascotImageUrl
+        : '/assets/aistudio/98ea1f95-2ca5-4523-a37f-ebc1248ad91d_cd1aaaf5.png',
+    mascotObjectPosition:
+      typeof data.mascotObjectPosition === 'string' && data.mascotObjectPosition.trim()
+        ? data.mascotObjectPosition
+        : '50% 15%',
+    mascotName: typeof data.mascotName === 'string' ? data.mascotName : 'Inspetor-Chefe',
+    mascotTitle:
+      typeof data.mascotTitle === 'string'
+        ? data.mascotTitle
+        : 'Divisão de Homicídios · Arquivo Central',
+    detectives: parsedDetectives && parsedDetectives.length > 0 ? parsedDetectives : undefined,
+    estimatedDurationLabel:
+      typeof data.estimatedDurationLabel === 'string'
+        ? data.estimatedDurationLabel
+        : '60 a 120 min · Sem cronómetro',
+    lineupImageUrl: typeof data.lineupImageUrl === 'string' ? data.lineupImageUrl : '',
+    steps: Array.isArray(data.steps) ? (data.steps as GameStep[]) : [],
+    suspects: Array.isArray(data.suspects) ? (data.suspects as GameSuspectEntry[]) : [],
+    questions: Array.isArray(data.questions)
+      ? (data.questions as CaseGameConfig['questions'])
+      : [],
+    solution: solutionObj,
+    updatedAt: toIsoString(data.updatedAt)
+  };
+}
+
 export const caseGameStorage = {
   /**
-   * Synchronously resolves the initial game config ONLY for "A Página Virada".
-   * Returns null for all other cases.
+   * Synchronously resolves the initial game config:
+   * - Built-in default or override for "A Página Virada"
+   * - Local override (if enabled) for any other case saved as an interactive game
    */
   getInitialGameForCase(
     caseItem: Pick<ColdCaseItem, 'id' | 'caseNumber' | 'title'>
   ): CaseGameConfig | null {
-    if (!isPaginaViradaCase(caseItem)) {
-      return null;
+    const local = readLocalOverride(caseItem.id);
+    if (isPaginaViradaCase(caseItem)) {
+      return local || createPaginaViradaDefaultGame(caseItem.id);
     }
-    return readLocalOverride(caseItem.id) || createPaginaViradaDefaultGame(caseItem.id);
+    if (local && local.enabled) {
+      return local;
+    }
+    return null;
   },
 
   /**
@@ -386,18 +516,21 @@ export const caseGameStorage = {
   },
 
   /**
-   * Subscribes to live Firestore changes for the game config of "A Página Virada".
+   * Subscribes to live Firestore changes for any case's interactive game config.
+   * Falls back to built-in default ONLY for "A Página Virada".
    */
   subscribeToCaseGame(
     caseItem: Pick<ColdCaseItem, 'id' | 'caseNumber' | 'title'>,
     onChange: (config: CaseGameConfig | null) => void
   ): () => void {
-    if (!isPaginaViradaCase(caseItem)) {
-      onChange(null);
-      return () => undefined;
-    }
+    const isPv = isPaginaViradaCase(caseItem);
+    const fallback = isPv
+      ? readLocalOverride(caseItem.id) || createPaginaViradaDefaultGame(caseItem.id)
+      : (() => {
+          const local = readLocalOverride(caseItem.id);
+          return local && local.enabled ? local : null;
+        })();
 
-    const fallback = readLocalOverride(caseItem.id) || createPaginaViradaDefaultGame(caseItem.id);
     onChange(fallback);
 
     if (!isValidFirestoreId(caseItem.id)) {
@@ -409,14 +542,19 @@ export const caseGameStorage = {
         doc(db, 'caseGames', caseItem.id),
         (snap) => {
           if (snap.exists()) {
-            onChange(parseFirestoreGame(snap.data() as Record<string, unknown>, caseItem.id));
+            const raw = snap.data() as Record<string, unknown>;
+            if (isPv) {
+              onChange(parseFirestoreGame(raw, caseItem.id));
+            } else {
+              onChange(parseFirestoreGameGeneric(raw, caseItem.id));
+            }
           } else {
-            onChange(readLocalOverride(caseItem.id) || createPaginaViradaDefaultGame(caseItem.id));
+            onChange(fallback);
           }
         },
         () => {
-          // Silently keep default/local config if /caseGames rules aren't published yet
-          onChange(readLocalOverride(caseItem.id) || createPaginaViradaDefaultGame(caseItem.id));
+          // Silently keep fallback if /caseGames rules aren't published yet
+          onChange(fallback);
         }
       );
     } catch {
@@ -443,15 +581,43 @@ export const caseGameStorage = {
       updatedAt: new Date().toISOString()
     };
 
+    const previewPayload: Record<string, unknown> = {
+      caseId: sanitized.caseId,
+      enabled: sanitized.enabled,
+      isPaid: sanitized.isPaid,
+      caseNumber: sanitized.caseNumber,
+      caseTitle: sanitized.caseTitle,
+      mascotImageUrl: sanitized.mascotImageUrl,
+      mascotObjectPosition: sanitized.mascotObjectPosition,
+      mascotName: sanitized.mascotName,
+      mascotTitle: sanitized.mascotTitle,
+      estimatedDurationLabel: sanitized.estimatedDurationLabel,
+      totalStepsCount: sanitized.steps.length,
+      previewSteps: sanitized.steps.slice(0, 1),
+      updatedAt: serverTimestamp()
+    };
+    if (sanitized.detectives && sanitized.detectives.length > 0) {
+      previewPayload.detectives = sanitized.detectives;
+    }
+
     try {
       await setDoc(doc(db, 'caseGames', sanitized.caseId), {
         ...sanitized,
         updatedAt: serverTimestamp()
       });
+      // Mirror strictly Step-0 public preview (zero clues from steps 1+, suspects, quiz, or solution)
+      let previewWarning: string | undefined;
+      try {
+        await setDoc(doc(db, 'caseGamePreviews', sanitized.caseId), previewPayload);
+      } catch {
+        previewWarning =
+          'Jogo guardado, mas a prévia pública (/caseGamePreviews) requer publicar o ficheiro firestore.rules actualizado no Firebase.';
+      }
       clearLocalOverride(sanitized.caseId);
       return {
         success: true,
-        savedTo: 'firestore'
+        savedTo: 'firestore',
+        ...(previewWarning ? { warning: previewWarning } : {})
       };
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
@@ -459,11 +625,31 @@ export const caseGameStorage = {
       writeLocalOverride(localSnapshot);
 
       if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+        // Older published firestore.rules may not yet whitelist `isPaid` or `detectives`.
+        // Note: never silently mark a paid game public; warn admin to publish updated rules first.
+        if (!sanitized.isPaid && sanitized.detectives && sanitized.detectives.length > 0) {
+          const { detectives: _ignored, isPaid: _ignoredPaid, ...legacyPayload } = sanitized;
+          try {
+            await setDoc(doc(db, 'caseGames', sanitized.caseId), {
+              ...legacyPayload,
+              updatedAt: serverTimestamp()
+            });
+            return {
+              success: true,
+              savedTo: 'firestore',
+              warning:
+                'Jogo guardado na nuvem! A configuração completa de voz/dupla ficou guardada neste navegador; publique o firestore.rules atualizado no Firebase para sincronizar ambos os detetives em todos os dispositivos.'
+            };
+          } catch {
+            // Fall through to local-only warning
+          }
+        }
         return {
           success: true,
           savedTo: 'local',
-          warning:
-            'Alterações guardadas neste navegador! Para sincronizar em todos os dispositivos, publique as regras actualizadas (coleção /caseGames) no ficheiro firestore.rules na Consola do Firebase.'
+          warning: sanitized.isPaid
+            ? 'Para proteger as pistas deste jogo pago na nuvem, publique as regras actualizadas (coleções /caseGames, /caseGamePreviews e /gameAccess) no ficheiro firestore.rules na Consola do Firebase.'
+            : 'Alterações guardadas neste navegador! Para sincronizar em todos os dispositivos, publique as regras actualizadas (coleção /caseGames) no ficheiro firestore.rules na Consola do Firebase.'
         };
       }
 
@@ -477,6 +663,228 @@ export const caseGameStorage = {
   },
 
   /**
+   * Checks whether a verified Google user permanently owns interactive game access for a paid case.
+   */
+  async hasUserGameAccess(caseId: string, uid: string): Promise<boolean> {
+    if (!isValidFirestoreId(caseId) || !uid) return false;
+    try {
+      const snap = await getDoc(doc(db, 'gameAccess', `${caseId}__${uid}`));
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Loads the public Step-0 preview doc from /caseGamePreviews/{caseId}.
+   * Contains zero clues from steps 1+, suspects, quiz, or solution.
+   */
+  async loadPreviewForCase(caseId: string): Promise<CaseGameConfig | null> {
+    if (!isValidFirestoreId(caseId)) return null;
+    try {
+      const snap = await getDoc(doc(db, 'caseGamePreviews', caseId));
+      if (!snap.exists()) return null;
+      const data = snap.data() as Record<string, unknown>;
+      if (data.enabled !== true) return null;
+      const parsedDetectives = Array.isArray(data.detectives)
+        ? sanitizeDetectives(data.detectives)
+        : undefined;
+      return {
+        caseId,
+        enabled: true,
+        isPaid: Boolean(data.isPaid),
+        isPreviewOnly: true,
+        totalStepsCount:
+          typeof data.totalStepsCount === 'number' && data.totalStepsCount >= 0
+            ? Math.round(data.totalStepsCount)
+            : 1,
+        caseNumber: typeof data.caseNumber === 'string' ? data.caseNumber : 'CASO',
+        caseTitle: typeof data.caseTitle === 'string' ? data.caseTitle : 'Dossiê Interativo',
+        mascotImageUrl:
+          typeof data.mascotImageUrl === 'string' && data.mascotImageUrl.trim()
+            ? data.mascotImageUrl
+            : '/assets/aistudio/98ea1f95-2ca5-4523-a37f-ebc1248ad91d_cd1aaaf5.png',
+        mascotObjectPosition:
+          typeof data.mascotObjectPosition === 'string' && data.mascotObjectPosition.trim()
+            ? data.mascotObjectPosition
+            : '50% 15%',
+        mascotName: typeof data.mascotName === 'string' ? data.mascotName : 'Inspetor-Chefe',
+        mascotTitle:
+          typeof data.mascotTitle === 'string'
+            ? data.mascotTitle
+            : 'Divisão de Homicídios · Arquivo Central',
+        detectives:
+          parsedDetectives && parsedDetectives.length > 0 ? parsedDetectives : undefined,
+        estimatedDurationLabel:
+          typeof data.estimatedDurationLabel === 'string'
+            ? data.estimatedDurationLabel
+            : '60 a 120 min · Sem cronómetro',
+        lineupImageUrl: '',
+        steps: Array.isArray(data.previewSteps)
+          ? (data.previewSteps as GameStep[]).slice(0, 1)
+          : [],
+        suspects: [],
+        questions: [],
+        solution: {
+          culpritName: '',
+          culpritRole: '',
+          summary: '',
+          howItHappened: '',
+          motive: '',
+          nonCulpritLies: '',
+          closingMessage: '',
+          scoreBands: []
+        },
+        updatedAt: toIsoString(data.updatedAt)
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Fetches the full protected game document after the user has unlocked access or as admin.
+   */
+  async loadFullGameAfterUnlock(
+    caseItem: Pick<ColdCaseItem, 'id' | 'caseNumber' | 'title'>
+  ): Promise<CaseGameConfig | null> {
+    if (!isValidFirestoreId(caseItem.id)) return null;
+    try {
+      const snap = await getDoc(doc(db, 'caseGames', caseItem.id));
+      if (!snap.exists()) return null;
+      const raw = snap.data() as Record<string, unknown>;
+      return isPaginaViradaCase(caseItem)
+        ? parseFirestoreGame(raw, caseItem.id)
+        : parseFirestoreGameGeneric(raw, caseItem.id);
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Atomically redeems a single-use WhatsApp unlock code and binds permanent access
+   * to the signed-in verified Google user (`gameAccess/{caseId}__{uid}`).
+   */
+  async redeemGameUnlockCode(
+    caseId: string,
+    rawCode: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) {
+      return {
+        ok: false,
+        error: 'Entre primeiro com a sua conta Google para vincular o jogo para sempre ao seu perfil.'
+      };
+    }
+
+    if (!isValidFirestoreId(caseId)) {
+      return { ok: false, error: 'Identificador de caso inválido.' };
+    }
+
+    const trimmed = rawCode.trim();
+    if (!trimmed) {
+      return { ok: false, error: 'Introduza o código único recebido no WhatsApp.' };
+    }
+
+    // Check if the user already unlocked this case permanently
+    const alreadyUnlocked = await this.hasUserGameAccess(caseId, fbUser.uid);
+    if (alreadyUnlocked) {
+      return { ok: true };
+    }
+
+    let codeHash = '';
+    try {
+      const resp = await fetch('/api/game/hash-unlock-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caseId, code: trimmed })
+      });
+      const json = (await resp.json()) as { codeHash?: string; error?: string };
+      if (!resp.ok || !json.codeHash) {
+        return {
+          ok: false,
+          error: json.error || 'Não foi possível validar o formato deste código.'
+        };
+      }
+      codeHash = json.codeHash;
+    } catch {
+      return {
+        ok: false,
+        error: 'Erro de ligação ao verificar o código. Tente novamente.'
+      };
+    }
+
+    try {
+      const codeRef = doc(db, 'purchaseCodes', codeHash);
+      const codeSnap = await getDoc(codeRef);
+      if (!codeSnap.exists()) {
+        return {
+          ok: false,
+          error: 'Código inválido ou não corresponde a este caso. Confira os caracteres e tente novamente.'
+        };
+      }
+
+      const codeData = codeSnap.data() as Record<string, unknown>;
+      if (String(codeData.caseId || '') !== caseId) {
+        return {
+          ok: false,
+          error: 'Este código pertence a outro caso. Verifique o caso seleccionado.'
+        };
+      }
+      if (codeData.accessType === 'PDF') {
+        return {
+          ok: false,
+          error: 'Este código refere-se apenas ao Dossiê em PDF e não inclui o Jogo Interativo.'
+        };
+      }
+      if (codeData.used === true) {
+        return {
+          ok: false,
+          error: 'Este código já foi utilizado anteriormente e não pode ser partilhado.'
+        };
+      }
+
+      const purchaseId = String(codeData.purchaseId || '').trim();
+      if (!purchaseId) {
+        return { ok: false, error: 'Registo de compra incompleto para este código.' };
+      }
+
+      const accessId = `${caseId}__${fbUser.uid}`;
+      const batch = writeBatch(db);
+      batch.update(codeRef, {
+        used: true,
+        usedByUid: fbUser.uid,
+        usedAt: serverTimestamp()
+      });
+      batch.set(doc(db, 'gameAccess', accessId), {
+        id: accessId,
+        caseId,
+        ownerUid: fbUser.uid,
+        codeHash,
+        purchaseId,
+        unlockedAt: serverTimestamp()
+      });
+      await batch.commit();
+
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = (err as { message?: string })?.message || '';
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        return {
+          ok: false,
+          error:
+            'Não foi possível validar o código agora. Confirme que não foi utilizado e que as regras do Firestore estão actualizadas.'
+        };
+      }
+      return {
+        ok: false,
+        error: 'Ocorreu um erro ao activar o seu código. Tente novamente.'
+      };
+    }
+  },
+
+  /**
    * Resets the game back to the official PDF version.
    */
   async resetGameToDefault(caseId: string): Promise<{ config: CaseGameConfig; warning?: string }> {
@@ -485,6 +893,11 @@ export const caseGameStorage = {
     if (isValidFirestoreId(caseId)) {
       try {
         await deleteDoc(doc(db, 'caseGames', caseId));
+        try {
+          await deleteDoc(doc(db, 'caseGamePreviews', caseId));
+        } catch {
+          // Ignore preview cleanup error on older rules
+        }
       } catch (err) {
         const code = (err as { code?: string })?.code || '';
         if (code === 'permission-denied') {

@@ -731,6 +731,171 @@ export async function parseCasePdfFileWithAi(
   }
 }
 
+export interface DetectedPdfPhoto {
+  pageNumber: number;
+  kind: 'cover' | 'victim' | 'evidence';
+  victimName: string;
+  title: string;
+  tag: string;
+  caption: string;
+  confidence: number;
+  /** Normalized bounding box [ymin, xmin, ymax, xmax] in 0..1000 */
+  box_2d: [number, number, number, number];
+}
+
+const PHOTO_DETECTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    photos: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          pageNumber: { type: 'integer' },
+          kind: { type: 'string', enum: ['cover', 'victim', 'evidence'] },
+          victimName: { type: 'string' },
+          title: { type: 'string' },
+          tag: { type: 'string' },
+          caption: { type: 'string' },
+          confidence: { type: 'number' },
+          box_2d: {
+            type: 'array',
+            items: { type: 'number' }
+          }
+        },
+        required: ['pageNumber', 'kind', 'title', 'confidence', 'box_2d']
+      }
+    }
+  },
+  required: ['photos']
+};
+
+function sanitizeBox2d(raw: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const nums = raw.map((v) => Number(v));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  const ymin = Math.max(0, Math.min(1000, Math.round(nums[0])));
+  const xmin = Math.max(0, Math.min(1000, Math.round(nums[1])));
+  const ymax = Math.max(0, Math.min(1000, Math.round(nums[2])));
+  const xmax = Math.max(0, Math.min(1000, Math.round(nums[3])));
+  // Reject degenerate/tiny slivers or invalid boxes
+  if (ymax - ymin < 55 || xmax - xmin < 55) return null;
+  return [ymin, xmin, ymax, xmax];
+}
+
+export async function detectPhotosInPdfPagesWithAi(
+  pages: Array<{ pageNumber: number; base64: string }>,
+  victimNames: string[],
+  mode: 'case' | 'solution',
+  fileName: string
+): Promise<{ ok: true; photos: DetectedPdfPhoto[] } | { ok: false; status: number; error: string }> {
+  const ai = getGeminiTextClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'A chave GEMINI_API_KEY não está definida neste servidor. No Render, adicione-a em Environment → Environment Variables (no AI Studio, em Settings > Secrets).'
+    };
+  }
+
+  const validPages = pages
+    .slice(0, 6)
+    .filter((p) => p && typeof p.base64 === 'string' && p.base64.length > 100);
+
+  if (validPages.length === 0) {
+    return { ok: true, photos: [] };
+  }
+
+  const safeVictims = victimNames
+    .slice(0, 12)
+    .map((n) => cleanStr(n, 120))
+    .filter(Boolean);
+
+  const inputBlocks: Array<
+    | { type: 'image'; mime_type: 'image/jpeg'; data: string }
+    | { type: 'text'; text: string }
+  > = [];
+
+  for (const p of validPages) {
+    inputBlocks.push({
+      type: 'text',
+      text: `PÁGINA ${clampInt(p.pageNumber, 1, 5000, 1)}:`
+    });
+    inputBlocks.push({
+      type: 'image',
+      mime_type: 'image/jpeg',
+      data: p.base64
+    });
+  }
+
+  const prompt = `Analise visualmente as páginas deste PDF de dossiê criminal ("${cleanStr(fileName, 120)}"${mode === 'solution' ? ' — PDF de solução' : ''}).
+Encontre TODAS as fotografias ou ilustrações úteis para montar automaticamente a ficha pública no site e devolva a caixa delimitadora exata "box_2d": [ymin, xmin, ymax, xmax] em escala de 0 a 1000 relativa à imagem daquela página.
+
+VÍTIMAS CONHECIDAS DESTE CASO: ${safeVictims.length > 0 ? safeVictims.join(', ') : '(verifique se há foto de vítima identificada na própria página)'}.
+
+REGRAS DE RECORTE INTELIGENTE (MUITO IMPORTANTE):
+1. kind="victim": Quando houver retrato/foto de uma vítima, recorte FOCADO NA PARTE IMPORTANTE — o ROSTO/CABEÇA e ombros da vítima (bem enquadrado, sem bordas vazias, sem cortar a testa ou o queixo). Preencha "victimName" com o nome exato da vítima se visível ou compatível com a lista acima.
+2. kind="cover": Quando houver uma capa visual forte, ilustração principal, cena dramática ou arte de abertura do caso, devolva a caixa completa dessa imagem/capa sem margens brancas inúteis.
+3. kind="evidence": Para fotografias de local do crime, objetos, armas, impressões digitais, câmaras de segurança, documentos/recortes visuais ou outras provas PÚBLICAS sem spoiler do culpado.
+4. NUNCA selecione páginas compostas apenas por texto corrido, tabelas vazias ou logótipos minúsculos.
+5. NUNCA revele o culpado nem devolva imagens marcadas como "CONFIDENCIAL - SOLUÇÃO / CULPADO" como cover ou evidence.
+6. Use "confidence" de 0.0 a 1.0 (devolva apenas deteções >= 0.55).
+7. Preencha "title" curto (máx 60 car.), "tag" (ex: "CAPA", "VÍTIMA", "LOCAL", "PERÍCIA", "CCTV", "EVIDÊNCIA") e "caption" curta sem spoiler em português.`;
+
+  inputBlocks.push({ type: 'text', text: prompt });
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: ADMIN_AI_MODEL,
+      input: inputBlocks,
+      system_instruction:
+        'Você é um especialista em visão computacional e diagramação editorial para dossiês criminais. Devolva apenas JSON válido com caixas box_2d precisas em [ymin, xmin, ymax, xmax] (0..1000).',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: PHOTO_DETECTION_SCHEMA
+      },
+      generation_config: { thinking_level: 'low' },
+      store: false
+    });
+
+    const parsed = parseJsonObjectSafe(interaction.output_text);
+    const rawPhotos = Array.isArray(parsed?.photos) ? parsed.photos : [];
+    const allowedPageSet = new Set(validPages.map((p) => p.pageNumber));
+
+    const photos: DetectedPdfPhoto[] = rawPhotos
+      .slice(0, 18)
+      .map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const o = item as Record<string, unknown>;
+        const pageNumber = clampInt(o.pageNumber, 1, 5000, validPages[0].pageNumber);
+        if (!allowedPageSet.has(pageNumber)) return null;
+        const box = sanitizeBox2d(o.box_2d);
+        if (!box) return null;
+        const kind = pickEnum(o.kind, ['cover', 'victim', 'evidence'] as const, 'evidence');
+        const confidence = Math.max(0, Math.min(1, Number(o.confidence) || 0.7));
+        if (confidence < 0.5) return null;
+        return {
+          pageNumber,
+          kind,
+          victimName: cleanStr(o.victimName, 120),
+          title: cleanStr(o.title, 80) || (kind === 'cover' ? 'Capa do Dossiê' : kind === 'victim' ? 'Foto da Vítima' : 'Evidência Fotográfica'),
+          tag: cleanStr(o.tag, 30) || (kind === 'cover' ? 'CAPA' : kind === 'victim' ? 'VÍTIMA' : 'EVIDÊNCIA'),
+          caption: cleanStr(o.caption, 200),
+          confidence,
+          box_2d: box
+        };
+      })
+      .filter((v): v is DetectedPdfPhoto => v !== null);
+
+    return { ok: true, photos };
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return { ok: false, status: formatted.status, error: formatted.error };
+  }
+}
+
 export interface AdminProposedAction {
   id: string;
   type:

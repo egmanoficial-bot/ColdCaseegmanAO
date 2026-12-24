@@ -51,6 +51,7 @@
         "minPlayers": { "type": "integer" },
         "maxPlayers": { "type": "integer" },
         "priceKz": { "type": "number" },
+        "gamePriceKz": { "type": "number", "description": "Optional separate price for the Interactive Game edition (falls back to priceKz when omitted)" },
         "evidenceImages": { "type": "array" },
         "investigationDocs": { "type": "array" },
         "includedItems": { "type": "array" },
@@ -138,6 +139,7 @@
         "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
         "customerName": { "type": "string", "maxLength": 140 },
         "amountPaidKz": { "type": "number" },
+        "accessType": { "type": "string", "enum": ["PDF", "GAME", "BOTH"] },
         "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "codeUsed": { "type": "boolean" },
         "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -162,16 +164,60 @@
     },
     "PurchaseCode": {
       "title": "PurchaseCode",
-      "description": "Uniqueness index keyed by SHA-256 codeHash binding each evaluation code 1:1 to a single purchase and case",
+      "description": "One-time code index keyed by SHA-256 codeHash binding each purchase code 1:1 to a single purchase and case; supports atomic single-use redemption into /gameAccess/{caseId}__{uid}",
       "type": "object",
       "properties": {
         "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "purchaseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accessType": { "type": "string", "enum": ["PDF", "GAME", "BOTH"] },
+        "used": { "type": "boolean" },
+        "usedByUid": { "type": "string", "maxLength": 128 },
+        "usedAt": { "type": "string", "format": "date-time" },
         "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["codeHash", "purchaseId", "caseId", "createdByUid", "createdAt"]
+    },
+    "GameAccess": {
+      "title": "GameAccess",
+      "description": "Permanent interactive game entitlement bound to a verified Google account keyed by <caseId>__<uid>, created atomically when redeeming a valid unused code",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "purchaseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "caseId", "ownerUid", "codeHash", "purchaseId", "unlockedAt"]
+    },
+    "CaseGamePreview": {
+      "title": "CaseGamePreview",
+      "description": "Publicly readable Step-0 preview metadata for interactive games (excludes clues from steps 1+, suspects, quiz questions, and solutions)",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "isPaid": { "type": "boolean" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mascotImageUrl": { "type": "string", "maxLength": 1000 },
+        "mascotObjectPosition": { "type": "string", "maxLength": 40 },
+        "mascotName": { "type": "string", "maxLength": 80 },
+        "mascotTitle": { "type": "string", "maxLength": 140 },
+        "detectives": { "type": "array" },
+        "estimatedDurationLabel": { "type": "string", "maxLength": 80 },
+        "totalStepsCount": { "type": "integer", "minimum": 0, "maximum": 40 },
+        "previewSteps": { "type": "array", "maxItems": 1 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "caseId", "enabled", "isPaid", "caseNumber", "caseTitle",
+        "mascotImageUrl", "mascotObjectPosition", "mascotName", "mascotTitle",
+        "estimatedDurationLabel", "totalStepsCount", "previewSteps", "updatedAt"
+      ]
     },
     "Rating": {
       "title": "Rating",
@@ -399,9 +445,17 @@
       "schema": { "$ref": "#/entities/AnalyticsCaseVisit" },
       "description": "Admin-readable per-session per-case engagement telemetry measuring real case views, dwell duration, WhatsApp clicks, and tab clicks (write-only for visitors tied to parent session, read strictly by verified admins)"
     },
+    "/caseGamePreviews/{caseId}": {
+      "schema": { "$ref": "#/entities/CaseGamePreview" },
+      "description": "Publicly readable Step-0 preview metadata for interactive games (excludes clues from steps 1+, suspects, quiz, and solution)"
+    },
+    "/gameAccess/{accessId}": {
+      "schema": { "$ref": "#/entities/GameAccess" },
+      "description": "Permanent per-user interactive game access entitlement keyed by <caseId>__<uid>, created atomically when redeeming a valid single-use code"
+    },
     "/caseGames/{caseId}": {
       "schema": { "$ref": "#/entities/CaseGame" },
-      "description": "Admin-managed interactive investigation game scripts, mascot image, step evidence photos, suspects, quiz, and official solution; readable publicly when enabled and editable strictly by verified admins"
+      "description": "Admin-managed interactive investigation game scripts, mascot image, step evidence photos, suspects, quiz, and official solution; free games public when enabled, paid games strictly protected by /gameAccess/{caseId}__{uid} or admin"
     }
   }
 }

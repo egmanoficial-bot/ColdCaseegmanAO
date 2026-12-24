@@ -6,15 +6,21 @@ import {
   CheckCircle2,
   Clock,
   Crop,
+  Eye,
   FileText,
   FileUp,
+  Gamepad2,
   ImagePlus,
   Loader2,
   Lock,
   Send,
   Sparkles,
+  Square,
   Trash2,
   Upload,
+  UserCheck,
+  Users,
+  Volume2,
   X
 } from 'lucide-react';
 import {
@@ -32,17 +38,30 @@ import {
 } from '../../types/case';
 import { authService } from '../../services/authService';
 import { caseStorage } from '../../services/caseStorage';
+import { caseGameStorage } from '../../services/caseGameStorage';
 import {
   combineLocalDateAndTimeToIso,
   formatScheduledDateTimePt,
   getTodayLocalDateStr
 } from '../../utils/schedule';
 import { PdfImageCropper, CropTarget } from './PdfImageCropper';
+import { AdminCasePreviewModal } from './AdminCasePreviewModal';
 import { SafeImage } from '../SafeImage';
 import {
+  cropPdfRegionToJpegFile,
   extractTextFromPdfFile,
-  renderPdfPagesAsJpegs
+  openPdfDocumentForProcessing,
+  renderPdfPagesAsJpegs,
+  renderPdfThumbnailBatch
 } from '../../utils/pdfClientExtract';
+import { buildGameConfigFromDraft } from '../../utils/caseGameBuilder';
+import { DEFAULT_MASCOT_IMAGE_URL } from '../../data/paginaViradaGame';
+import { DetectiveGender, GameDetectiveProfile, InspectorVoiceName } from '../../types/game';
+import {
+  getDefaultVoiceForGender,
+  getVoiceOptionsForGender,
+  requestInspectorTtsAudio
+} from '../../services/inspectorVoice';
 
 interface AdminAssistantSectionProps {
   cases: ColdCaseItem[];
@@ -78,6 +97,7 @@ interface AdminCaseDraft {
   minPlayers: number;
   maxPlayers: number;
   priceKz: number;
+  gamePriceKz: number | null;
   isPromotional: boolean;
   featured: boolean;
   coverImage: string;
@@ -94,6 +114,12 @@ interface AdminCaseDraft {
     adminPrivateNotes: string;
   };
   quizQuestions: DraftQuizQuestion[];
+  deliveryMode: 'pdf' | 'game';
+  detectiveCount: 1 | 2;
+  detectives: [GameDetectiveProfile, GameDetectiveProfile];
+  detectiveImageUrl: string;
+  detectiveName: string;
+  detectiveTitle: string;
   status: PublicationStatus;
   scheduleDate: string;
   scheduleTime: string;
@@ -155,6 +181,7 @@ function createEmptyDraft(): AdminCaseDraft {
     minPlayers: 1,
     maxPlayers: 6,
     priceKz: 3500,
+    gamePriceKz: null,
     isPromotional: false,
     featured: false,
     coverImage: '',
@@ -175,6 +202,29 @@ function createEmptyDraft(): AdminCaseDraft {
       adminPrivateNotes: ''
     },
     quizQuestions: [],
+    deliveryMode: 'pdf',
+    detectiveCount: 1,
+    detectives: [
+      {
+        id: 'detective-1',
+        name: '',
+        title: '',
+        photoUrl: '',
+        gender: 'male',
+        voiceName: 'Charon'
+      },
+      {
+        id: 'detective-2',
+        name: '',
+        title: '',
+        photoUrl: '',
+        gender: 'female',
+        voiceName: 'Kore'
+      }
+    ],
+    detectiveImageUrl: '',
+    detectiveName: '',
+    detectiveTitle: '',
     status: 'RASCUNHO',
     scheduleDate: getTodayLocalDateStr(),
     scheduleTime: '20:00'
@@ -197,6 +247,11 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
   const [parsingStatus, setParsingStatus] = useState<string>('');
   const [isCommitting, setIsCommitting] = useState(false);
   const [uploadingField, setUploadingField] = useState<'cover' | 'victim' | 'evidence' | null>(null);
+  const [uploadingDetectiveIdx, setUploadingDetectiveIdx] = useState<number | null>(null);
+  const [previewingVoiceIdx, setPreviewingVoiceIdx] = useState<number | null>(null);
+  const [playingVoiceIdx, setPlayingVoiceIdx] = useState<number | null>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
@@ -215,6 +270,10 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
   const coverUploadRef = useRef<HTMLInputElement | null>(null);
   const victimUploadRef = useRef<HTMLInputElement | null>(null);
   const evidenceUploadRef = useRef<HTMLInputElement | null>(null);
+  const detectiveUploadRefs = useRef<[HTMLInputElement | null, HTMLInputElement | null]>([
+    null,
+    null
+  ]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const platformSnapshot = useMemo(() => {
@@ -405,25 +464,43 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
       const extItems = Array.isArray(ext.includedItems) ? ext.includedItems : [];
       const extQuiz = Array.isArray(ext.quizQuestions) ? ext.quizQuestions : [];
 
+      let nextVictims: VictimProfile[] = [];
+      let activeClientCaseId = draft.clientCaseId;
+
       if (mode === 'solution') {
-        setDraft((prev) => ({
-          ...prev,
-          vault: {
-            culpritName: extVault.culpritName || prev.vault.culpritName,
-            culpritMotive: extVault.culpritMotive || prev.vault.culpritMotive,
-            howItHappened: extVault.howItHappened || prev.vault.howItHappened,
-            brokenAlibiProof: extVault.brokenAlibiProof || prev.vault.brokenAlibiProof,
-            stepByStepChronology:
-              Array.isArray(extVault.stepByStepChronology) &&
-              extVault.stepByStepChronology.length > 0
-                ? extVault.stepByStepChronology
-                : prev.vault.stepByStepChronology,
-            adminPrivateNotes: extVault.adminPrivateNotes || prev.vault.adminPrivateNotes
-          },
-          quizQuestions: extQuiz.length > 0 ? extQuiz : prev.quizQuestions
-        }));
+        setDraft((prev) => {
+          activeClientCaseId = prev.clientCaseId;
+          nextVictims = prev.victims;
+          return {
+            ...prev,
+            vault: {
+              culpritName: extVault.culpritName || prev.vault.culpritName,
+              culpritMotive: extVault.culpritMotive || prev.vault.culpritMotive,
+              howItHappened: extVault.howItHappened || prev.vault.howItHappened,
+              brokenAlibiProof: extVault.brokenAlibiProof || prev.vault.brokenAlibiProof,
+              stepByStepChronology:
+                Array.isArray(extVault.stepByStepChronology) &&
+                extVault.stepByStepChronology.length > 0
+                  ? extVault.stepByStepChronology
+                  : prev.vault.stepByStepChronology,
+              adminPrivateNotes: extVault.adminPrivateNotes || prev.vault.adminPrivateNotes
+            },
+            quizQuestions: extQuiz.length > 0 ? extQuiz : prev.quizQuestions
+          };
+        });
         setStudioTab('vault');
       } else {
+        const mappedVictims =
+          extVictims.length > 0
+            ? extVictims.map((v, i) => ({
+                ...v,
+                id: `vic_${Date.now()}_${i}`,
+                photoUrl: draft.victims[i]?.photoUrl || ''
+              }))
+            : draft.victims;
+        nextVictims = mappedVictims;
+        activeClientCaseId = draft.clientCaseId;
+
         setDraft((prev) => ({
           ...prev,
           caseNumber: ext.caseNumber || prev.caseNumber,
@@ -444,14 +521,7 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
           isPromotional:
             typeof ext.isPromotional === 'boolean' ? ext.isPromotional : prev.isPromotional,
           includedItems: extItems.length > 0 ? extItems : prev.includedItems,
-          victims:
-            extVictims.length > 0
-              ? extVictims.map((v, i) => ({
-                  ...v,
-                  id: `vic_${Date.now()}_${i}`,
-                  photoUrl: prev.victims[i]?.photoUrl || ''
-                }))
-              : prev.victims,
+          victims: mappedVictims,
           investigationDocs: extDocs.map((d, i) => ({
             ...d,
             id: `doc_${Date.now()}_${i}`
@@ -470,7 +540,307 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
             : prev.vault,
           quizQuestions: extQuiz.length > 0 ? extQuiz : prev.quizQuestions
         }));
-        setStudioTab('crop');
+
+        // Autonomous AI visual photo detection, smart face/cover/evidence cropping, and Cloudinary upload
+        let autoReport = '';
+        try {
+          interface DetectedPhotoItem {
+            pageNumber: number;
+            kind: 'cover' | 'victim' | 'evidence';
+            victimName: string;
+            title: string;
+            tag: string;
+            caption: string;
+            confidence: number;
+            box_2d: [number, number, number, number];
+          }
+
+          const opened = await openPdfDocumentForProcessing(file);
+          try {
+            const totalPdfPages = opened.doc.numPages;
+            const maxScanPages = Math.min(totalPdfPages, 32);
+            const batchSize = 4;
+            const allDetections: DetectedPhotoItem[] = [];
+            const victimNamesList = nextVictims.map((v) => v.name).filter(Boolean);
+
+            for (let start = 1; start <= maxScanPages; start += batchSize) {
+              const end = Math.min(maxScanPages, start + batchSize - 1);
+              setParsingStatus(
+                `A localizar fotos da capa, vítima e evidências (págs. ${start}–${end} de ${totalPdfPages})...`
+              );
+              const thumbs = await renderPdfThumbnailBatch(opened.doc, start, end);
+              if (thumbs.length === 0) continue;
+
+              const detectRes = await fetch('/api/admin/assistant/detect-photos', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Requested-With': 'XMLHttpRequest',
+                  Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                  pages: thumbs.map((t) => ({ pageNumber: t.pageNumber, base64: t.base64 })),
+                  victimNames: victimNamesList,
+                  mode,
+                  fileName: file.name
+                })
+              });
+
+              if (detectRes.ok) {
+                const detJson = (await detectRes.json().catch(() => ({}))) as {
+                  photos?: DetectedPhotoItem[];
+                };
+                if (Array.isArray(detJson.photos)) {
+                  allDetections.push(...detJson.photos);
+                }
+              }
+            }
+
+            if (allDetections.length > 0) {
+              // 1. Pick best cover (prefer higher confidence; slight boost to opening pages 1–2)
+              const coverCandidates = allDetections
+                .filter((d) => d.kind === 'cover')
+                .sort((a, b) => {
+                  const sa = a.confidence + (a.pageNumber <= 2 ? 0.12 : 0);
+                  const sb = b.confidence + (b.pageNumber <= 2 ? 0.12 : 0);
+                  return sb - sa;
+                });
+              const bestCover = coverCandidates[0] || null;
+
+              // 2. Pick best face crop per victim (matched by name, or direct match if single victim)
+              const norm = (s: string) =>
+                s
+                  .toLowerCase()
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .trim();
+
+              const victimCandidates = allDetections
+                .filter((d) => d.kind === 'victim')
+                .sort((a, b) => b.confidence - a.confidence);
+
+              const victimPickByIndex = new Map<number, DetectedPhotoItem>();
+              const usedVictimDetections = new Set<DetectedPhotoItem>();
+
+              nextVictims.forEach((vic, vi) => {
+                const vn = norm(vic.name);
+                if (!vn) return;
+                const vTokens = vn.split(/\s+/).filter((t) => t.length >= 3);
+                const match = victimCandidates.find((cand) => {
+                  if (usedVictimDetections.has(cand)) return false;
+                  const cn = norm(cand.victimName || cand.title);
+                  if (!cn) return false;
+                  return (
+                    cn.includes(vn) ||
+                    vn.includes(cn) ||
+                    vTokens.some((tok) => cn.includes(tok))
+                  );
+                });
+                if (match) {
+                  victimPickByIndex.set(vi, match);
+                  usedVictimDetections.add(match);
+                }
+              });
+
+              // Fallback: assign remaining unmatched victim portrait photos to victims still lacking photos
+              nextVictims.forEach((_vic, vi) => {
+                if (victimPickByIndex.has(vi)) return;
+                const nextCand = victimCandidates.find((c) => !usedVictimDetections.has(c));
+                if (nextCand) {
+                  victimPickByIndex.set(vi, nextCand);
+                  usedVictimDetections.add(nextCand);
+                }
+              });
+
+              // If PDF had a victim portrait even before any victim record existed
+              const extraVictimPhoto =
+                nextVictims.length === 0 && victimCandidates.length > 0
+                  ? victimCandidates[0]
+                  : null;
+
+              // 3. Pick up to 6 distinct non-overlapping public evidence photos
+              const overlaps = (a: DetectedPhotoItem, b: DetectedPhotoItem) => {
+                if (a.pageNumber !== b.pageNumber) return false;
+                const [ay1, ax1, ay2, ax2] = a.box_2d;
+                const [by1, bx1, by2, bx2] = b.box_2d;
+                const ix = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+                const iy = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+                const inter = ix * iy;
+                const areaA = (ax2 - ax1) * (ay2 - ay1);
+                return areaA > 0 && inter / areaA > 0.55;
+              };
+
+              const selectedEvidence: DetectedPhotoItem[] = [];
+              const evidenceCandidates = allDetections
+                .filter((d) => d.kind === 'evidence')
+                .sort((a, b) => b.confidence - a.confidence);
+              for (const cand of evidenceCandidates) {
+                if (selectedEvidence.length >= 6) break;
+                if (selectedEvidence.some((e) => overlaps(e, cand))) continue;
+                selectedEvidence.push(cand);
+              }
+
+              // Crop & upload Cover
+              let uploadedCoverUrl = '';
+              if (bestCover) {
+                setParsingStatus('A recortar a capa automaticamente e enviar para a nuvem...');
+                const coverFile = await cropPdfRegionToJpegFile(
+                  opened.doc,
+                  bestCover.pageNumber,
+                  bestCover.box_2d,
+                  'cover',
+                  'auto_capa'
+                );
+                if (coverFile) {
+                  const resUp = await caseStorage.uploadPresentationImageWithMeta(
+                    activeClientCaseId,
+                    coverFile,
+                    'cover'
+                  );
+                  uploadedCoverUrl = resUp.imageUrl;
+                }
+              }
+
+              // Crop & upload Victim Face Portrait(s)
+              const uploadedVictimUrls = new Map<number, string>();
+              let victimCountUploaded = 0;
+              for (const [vi, det] of victimPickByIndex.entries()) {
+                const vicLabel = nextVictims[vi]?.name || `vítima ${vi + 1}`;
+                setParsingStatus(`A recortar o rosto de ${vicLabel} e enviar para a nuvem...`);
+                const vicFile = await cropPdfRegionToJpegFile(
+                  opened.doc,
+                  det.pageNumber,
+                  det.box_2d,
+                  'victim',
+                  `auto_vitima_${vi + 1}`
+                );
+                if (vicFile) {
+                  const resUp = await caseStorage.uploadPresentationImageWithMeta(
+                    activeClientCaseId,
+                    vicFile,
+                    'evidence'
+                  );
+                  uploadedVictimUrls.set(vi, resUp.imageUrl);
+                  victimCountUploaded += 1;
+                }
+              }
+
+              let extraVictimRecord: VictimProfile | null = null;
+              if (extraVictimPhoto) {
+                setParsingStatus('A recortar o rosto da vítima e enviar para a nuvem...');
+                const vf = await cropPdfRegionToJpegFile(
+                  opened.doc,
+                  extraVictimPhoto.pageNumber,
+                  extraVictimPhoto.box_2d,
+                  'victim',
+                  'auto_vitima'
+                );
+                if (vf) {
+                  const resUp = await caseStorage.uploadPresentationImageWithMeta(
+                    activeClientCaseId,
+                    vf,
+                    'evidence'
+                  );
+                  extraVictimRecord = {
+                    id: `vic_${Date.now()}`,
+                    name: extraVictimPhoto.victimName || 'Vítima do Caso',
+                    age: null,
+                    occupation: '',
+                    biography: '',
+                    photoUrl: resUp.imageUrl
+                  };
+                  victimCountUploaded += 1;
+                }
+              }
+
+              // Crop & upload Evidence Photos
+              const uploadedEvidences: PublicEvidenceImage[] = [];
+              for (let ei = 0; ei < selectedEvidence.length; ei++) {
+                const ev = selectedEvidence[ei];
+                setParsingStatus(
+                  `A recortar evidência ${ei + 1} de ${selectedEvidence.length} e enviar para a nuvem...`
+                );
+                const evFile = await cropPdfRegionToJpegFile(
+                  opened.doc,
+                  ev.pageNumber,
+                  ev.box_2d,
+                  'evidence',
+                  `auto_ev_${ei + 1}`
+                );
+                if (evFile) {
+                  const resUp = await caseStorage.uploadPresentationImageWithMeta(
+                    activeClientCaseId,
+                    evFile,
+                    'evidence'
+                  );
+                  uploadedEvidences.push({
+                    id: `ev_${Date.now()}_${ei}`,
+                    title: ev.title || `Evidência ${ei + 1}`,
+                    imageUrl: resUp.imageUrl,
+                    caption: ev.caption || `Recorte automático da página ${ev.pageNumber}`,
+                    tag: (ev.tag || 'EVIDÊNCIA').toUpperCase().slice(0, 24),
+                    isVisible: true,
+                    order: ei
+                  });
+                }
+              }
+
+              setDraft((prev) => ({
+                ...prev,
+                coverImage: uploadedCoverUrl || prev.coverImage,
+                victims: extraVictimRecord
+                  ? [extraVictimRecord]
+                  : prev.victims.map((v, i) => ({
+                      ...v,
+                      photoUrl: uploadedVictimUrls.get(i) || v.photoUrl
+                    })),
+                evidenceImages:
+                  uploadedEvidences.length > 0
+                    ? [...prev.evidenceImages, ...uploadedEvidences]
+                    : prev.evidenceImages
+              }));
+
+              const summaryParts: string[] = [];
+              if (uploadedCoverUrl) summaryParts.push('capa recortada');
+              if (victimCountUploaded > 0) {
+                summaryParts.push(
+                  victimCountUploaded === 1
+                    ? 'rosto da vítima recortado'
+                    : `${victimCountUploaded} rostos de vítimas recortados`
+                );
+              }
+              if (uploadedEvidences.length > 0) {
+                summaryParts.push(
+                  `${uploadedEvidences.length} evidência(s) enviada(s)`
+                );
+              }
+              if (summaryParts.length > 0) {
+                autoReport = `\n\nImagens automáticas concluídas: ${summaryParts.join(', ')} (guardadas na nuvem). Escolha abaixo se pretende guardar como Caso Normal (PDF) ou Jogo Interativo.`;
+              }
+            }
+          } finally {
+            await opened.destroy();
+          }
+        } catch (autoImgErr) {
+          console.warn('Auto photo extraction warning:', autoImgErr);
+          autoReport =
+            '\n\n(Aviso: não foi possível concluir o recorte automático de todas as fotos; pode ajustar manualmente no separador "Recortar Fotos (PDF)".)';
+        }
+
+        setStudioTab('publish');
+        // Always show complete visual preview automatically before anything is published or scheduled
+        setIsPreviewOpen(true);
+        appendMessage({
+          id: `a_pdf_${Date.now()}`,
+          role: 'assistant',
+          text:
+            (ext.summaryMessage ||
+              'Dossiê completo preenchido no Estúdio ao lado!') +
+            autoReport +
+            '\n\nAbri automaticamente a pré-visualização completa para você validar tudo antes de guardar, agendar ou publicar.',
+          createdAt: new Date().toISOString()
+        });
+        return;
       }
 
       appendMessage({
@@ -478,9 +848,7 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
         role: 'assistant',
         text:
           ext.summaryMessage ||
-          (mode === 'solution'
-            ? 'Cofre privado e perguntas equilibradas extraídos no separador "Cofre & Perguntas".'
-            : 'Ficha completa preenchida no Estúdio ao lado! Agora pode recortar a capa e a foto da vítima diretamente no separador "Recortar Fotos (PDF)".'),
+          'Cofre privado e perguntas equilibradas extraídos no separador "Cofre & Perguntas".',
         createdAt: new Date().toISOString()
       });
     } catch (err) {
@@ -561,6 +929,92 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
     }
   };
 
+  const updateDetectiveField = (
+    idx: 0 | 1,
+    patch: Partial<GameDetectiveProfile>
+  ) => {
+    setDraft((prev) => {
+      const nextDetectives: [GameDetectiveProfile, GameDetectiveProfile] = [
+        { ...prev.detectives[0] },
+        { ...prev.detectives[1] }
+      ];
+      nextDetectives[idx] = { ...nextDetectives[idx], ...patch };
+      return {
+        ...prev,
+        detectives: nextDetectives,
+        detectiveImageUrl: nextDetectives[0].photoUrl,
+        detectiveName: nextDetectives[0].name,
+        detectiveTitle: nextDetectives[0].title
+      };
+    });
+  };
+
+  const handleDetectiveImageUpload = async (idx: 0 | 1, file: File) => {
+    setUploadingDetectiveIdx(idx);
+    setCommitError(null);
+    try {
+      const result = await caseStorage.uploadPresentationImageWithMeta(
+        draft.clientCaseId,
+        file,
+        'evidence'
+      );
+      updateDetectiveField(idx, { photoUrl: result.imageUrl });
+      onNotify?.(
+        result.permanent
+          ? `Foto do Detetive ${idx + 1} enviada para o Cloudinary.`
+          : `Foto do Detetive ${idx + 1} guardada em pré-visualização local temporária.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao carregar imagem do detetive.';
+      setCommitError(msg);
+      onNotify?.(msg);
+    } finally {
+      setUploadingDetectiveIdx(null);
+    }
+  };
+
+  const handlePreviewDetectiveVoice = async (idx: 0 | 1) => {
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current = null;
+    }
+    if (playingVoiceIdx === idx) {
+      setPlayingVoiceIdx(null);
+      return;
+    }
+    const det = draft.detectives[idx];
+    const displayName =
+      det.name.trim() ||
+      (det.gender === 'female' ? 'Inspetora Responsável' : 'Inspetor Responsável');
+    const sample =
+      det.gender === 'female'
+        ? `Olá, sou a ${displayName}. Vamos analisar cada pista deste dossiê com atenção.`
+        : `Olá, sou o ${displayName}. Vamos analisar cada pista deste dossiê com atenção.`;
+    setPreviewingVoiceIdx(idx);
+    try {
+      const url = await requestInspectorTtsAudio(sample, det.voiceName, det.gender);
+      const audio = new Audio(url);
+      voiceAudioRef.current = audio;
+      setPlayingVoiceIdx(idx);
+      audio.onended = () => {
+        if (voiceAudioRef.current === audio) {
+          voiceAudioRef.current = null;
+          setPlayingVoiceIdx(null);
+        }
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setPlayingVoiceIdx(null);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Não foi possível reproduzir a voz.');
+    } finally {
+      setPreviewingVoiceIdx(null);
+    }
+  };
+
   const commitDraftToFirestore = async (
     targetStatus: PublicationStatus,
     overrideScheduledIso?: string | null
@@ -622,19 +1076,47 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
         minPlayers: draft.minPlayers,
         maxPlayers: draft.maxPlayers,
         priceKz: draft.isPromotional && draft.priceKz === 0 ? 0 : Math.max(0, Math.round(draft.priceKz)),
+        gamePriceKz:
+          draft.isPromotional && draft.priceKz === 0
+            ? null
+            : typeof draft.gamePriceKz === 'number' && draft.gamePriceKz >= 0
+              ? Math.round(draft.gamePriceKz)
+              : null,
         evidenceImages: draft.evidenceImages,
         investigationDocs: draft.investigationDocs,
         includedItems: draft.includedItems,
         vault: draft.vault.culpritName || draft.vault.howItHappened ? draft.vault : undefined
       });
 
+      let gameNote = '';
+      if (draft.deliveryMode === 'game') {
+        const activeDetectives = draft.detectives.slice(0, draft.detectiveCount);
+        const effectiveGamePrice =
+          typeof draft.gamePriceKz === 'number' && draft.gamePriceKz >= 0
+            ? draft.gamePriceKz
+            : draft.priceKz;
+        const isPaidGame = !(draft.isPromotional && draft.priceKz === 0) && effectiveGamePrice > 0;
+        const gameCfg = buildGameConfigFromDraft(created.id, {
+          ...draft,
+          detectives: activeDetectives,
+          isPaid: isPaidGame
+        });
+        const gameResult = await caseGameStorage.saveGameConfig(gameCfg);
+        if (gameResult.savedTo === 'firestore') {
+          gameNote = ' · Jogo Interativo ativado na nuvem!';
+        } else if (gameResult.warning) {
+          gameNote = ` · (${gameResult.warning})`;
+        }
+      }
+
       onCasesUpdated();
+      const formatLabel = draft.deliveryMode === 'game' ? 'Jogo Interativo' : 'Caso Normal (PDF)';
       const statusMsg =
         targetStatus === 'PUBLICADO'
-          ? `Caso "${created.title}" publicado diretamente no catálogo!`
+          ? `${formatLabel} "${created.title}" publicado diretamente no catálogo!${gameNote}`
           : targetStatus === 'AGENDADO' && scheduledIso
-          ? `Caso "${created.title}" agendado para ${formatScheduledDateTimePt(scheduledIso)}!`
-          : `Caso "${created.title}" guardado como ${targetStatus}.`;
+          ? `${formatLabel} "${created.title}" agendado para ${formatScheduledDateTimePt(scheduledIso)}!${gameNote}`
+          : `${formatLabel} "${created.title}" guardado como ${targetStatus}.${gameNote}`;
 
       onNotify?.(statusMsg);
       appendMessage({
@@ -1140,9 +1622,11 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className={`grid grid-cols-2 ${draft.deliveryMode === 'game' ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-3`}>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-stone-400">Preço (Kz)</label>
+                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                    {draft.deliveryMode === 'game' ? 'Preço PDF (Kz)' : 'Preço (Kz)'}
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -1153,6 +1637,25 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
                     className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2 text-xs font-mono text-[#F2EFE9]"
                   />
                 </div>
+                {draft.deliveryMode === 'game' && (
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-amber-400">Preço Jogo (Kz)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draft.gamePriceKz ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setDraft({
+                          ...draft,
+                          gamePriceKz: raw === '' ? null : Math.max(0, Number(raw) || 0)
+                        });
+                      }}
+                      placeholder={`${draft.priceKz} (igual PDF)`}
+                      className="w-full rounded-lg bg-[#0A0A0E] border border-amber-700/70 px-3 py-2 text-xs font-mono text-amber-300"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono uppercase text-stone-400">Dificuldade</label>
                   <select
@@ -1491,17 +1994,311 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
 
           {studioTab === 'publish' && (
             <div className="space-y-5">
+              {/* Modo de Entrega: Caso Normal (PDF) vs Jogo Interativo */}
+              <div className="rounded-lg border border-stone-800 bg-[#0D0E12] p-4 space-y-3">
+                <div className="text-xs font-mono font-bold uppercase text-stone-200">
+                  Formato do Caso ao Guardar
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, deliveryMode: 'pdf' })}
+                    className={`text-left rounded-lg border p-3 transition-colors cursor-pointer ${
+                      draft.deliveryMode === 'pdf'
+                        ? 'border-red-600 bg-red-950/35 text-[#F2EFE9]'
+                        : 'border-stone-800 bg-[#121319] text-stone-400 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase">
+                      <FileText className="w-4 h-4 text-red-400" />
+                      <span>Caso Normal (PDF)</span>
+                    </div>
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      Entrega tradicional do dossiê em PDF via WhatsApp.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, deliveryMode: 'game' })}
+                    className={`text-left rounded-lg border p-3 transition-colors cursor-pointer ${
+                      draft.deliveryMode === 'game'
+                        ? 'border-amber-500 bg-amber-950/30 text-[#F2EFE9]'
+                        : 'border-stone-800 bg-[#121319] text-stone-400 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase">
+                      <Gamepad2 className="w-4 h-4 text-amber-400" />
+                      <span>Jogo Interativo</span>
+                    </div>
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      Guarda no catálogo e cria o jogo jogável com inspetor IA e perguntas.
+                    </p>
+                  </button>
+                </div>
+
+                {/* Personalização opcional de 1 ou 2 Detetive(s) Responsável(is) com sexo e voz */}
+                {draft.deliveryMode === 'game' && (
+                  <div className="mt-3 rounded-lg border border-amber-700/60 bg-[#14110B] p-4 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-amber-300">
+                        <UserCheck className="w-4 h-4" />
+                        <span>Detetive(s) Responsável(is) (Opcional)</span>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-amber-700/60 bg-[#0A0A0E] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, detectiveCount: 1 }))}
+                          className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase cursor-pointer transition-colors ${
+                            draft.detectiveCount === 1
+                              ? 'bg-amber-600 text-black'
+                              : 'text-stone-400 hover:text-stone-200'
+                          }`}
+                        >
+                          1 Detetive
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, detectiveCount: 2 }))}
+                          className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold uppercase cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                            draft.detectiveCount === 2
+                              ? 'bg-amber-600 text-black'
+                              : 'text-stone-400 hover:text-stone-200'
+                          }`}
+                        >
+                          <Users className="w-3 h-3" />
+                          <span>2 Detetives</span>
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-stone-400">
+                      Escolha a foto, o sexo e a voz de cada responsável. Se omitir o nome, será usado automaticamente{' '}
+                      <strong className="text-stone-200">Inspetor Responsável</strong> ou{' '}
+                      <strong className="text-stone-200">Inspetora Responsável</strong>.
+                    </p>
+
+                    <div className="space-y-3">
+                      {([0, 1] as const).slice(0, draft.detectiveCount).map((idx) => {
+                        const det = draft.detectives[idx];
+                        const voiceOptions = getVoiceOptionsForGender(det.gender);
+                        const defaultNamePlaceholder =
+                          det.gender === 'female' ? 'Inspetora Responsável' : 'Inspetor Responsável';
+                        return (
+                          <div
+                            key={det.id}
+                            className="rounded-lg border border-stone-800 bg-[#0D0E12] p-3.5 flex flex-col sm:flex-row gap-4 items-start"
+                          >
+                            <div className="flex flex-col items-center gap-2 shrink-0">
+                              <div className="text-[9px] font-mono uppercase tracking-wider text-amber-400">
+                                Detetive {idx + 1}
+                              </div>
+                              <SafeImage
+                                src={det.photoUrl || DEFAULT_MASCOT_IMAGE_URL}
+                                alt={det.name.trim() || defaultNamePlaceholder}
+                                className="w-20 h-24 rounded-lg object-cover object-top border border-amber-600/70 bg-[#0A0A0E]"
+                              />
+                              <input
+                                ref={(el) => {
+                                  detectiveUploadRefs.current[idx] = el;
+                                }}
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleDetectiveImageUpload(idx, f);
+                                  e.target.value = '';
+                                }}
+                              />
+                              <button
+                                type="button"
+                                disabled={uploadingDetectiveIdx === idx}
+                                onClick={() => detectiveUploadRefs.current[idx]?.click()}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-amber-700 bg-amber-950/50 hover:bg-amber-900/60 text-[10px] font-mono font-bold uppercase text-amber-200 cursor-pointer disabled:opacity-50"
+                              >
+                                {uploadingDetectiveIdx === idx ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3 h-3" />
+                                )}
+                                <span>{det.photoUrl ? 'Trocar Foto' : 'Carregar Foto'}</span>
+                              </button>
+                            </div>
+
+                            <div className="flex-1 w-full space-y-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                                    Nome (Opcional)
+                                  </label>
+                                  <input
+                                    value={det.name}
+                                    onChange={(e) =>
+                                      updateDetectiveField(idx, { name: e.target.value })
+                                    }
+                                    placeholder={defaultNamePlaceholder}
+                                    className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2 text-xs text-[#F2EFE9]"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                                    Unidade / Cargo (Opcional)
+                                  </label>
+                                  <input
+                                    value={det.title}
+                                    onChange={(e) =>
+                                      updateDetectiveField(idx, { title: e.target.value })
+                                    }
+                                    placeholder="Divisão de Homicídios"
+                                    className="w-full rounded-lg bg-[#0A0A0E] border border-stone-700 px-3 py-2 text-xs text-[#F2EFE9]"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                                    Sexo do Detetive
+                                  </label>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {(['male', 'female'] as DetectiveGender[]).map((g) => (
+                                      <button
+                                        key={g}
+                                        type="button"
+                                        onClick={() =>
+                                          updateDetectiveField(idx, {
+                                            gender: g,
+                                            voiceName: getDefaultVoiceForGender(g)
+                                          })
+                                        }
+                                        className={`py-2 px-2 rounded-lg border text-[11px] font-mono font-bold uppercase cursor-pointer transition-colors ${
+                                          det.gender === g
+                                            ? 'border-amber-500 bg-amber-950/50 text-amber-200'
+                                            : 'border-stone-700 bg-[#0A0A0E] text-stone-400 hover:text-stone-200'
+                                        }`}
+                                      >
+                                        {g === 'male' ? 'Homem' : 'Mulher'}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono uppercase text-stone-400">
+                                    Voz ({det.gender === 'female' ? 'Feminina' : 'Masculina'})
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      value={det.voiceName}
+                                      onChange={(e) =>
+                                        updateDetectiveField(idx, {
+                                          voiceName: e.target.value as InspectorVoiceName
+                                        })
+                                      }
+                                      className="flex-1 rounded-lg bg-[#0A0A0E] border border-stone-700 px-2.5 py-2 text-xs text-[#F2EFE9]"
+                                    >
+                                      {voiceOptions.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                          {v.label} ({v.id})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={previewingVoiceIdx === idx}
+                                      onClick={() => void handlePreviewDetectiveVoice(idx)}
+                                      title="Ouvir amostra desta voz"
+                                      className="shrink-0 h-[34px] px-2.5 rounded-lg border border-amber-700/70 bg-amber-950/40 hover:bg-amber-900/50 text-amber-200 cursor-pointer flex items-center justify-center disabled:opacity-50"
+                                    >
+                                      {previewingVoiceIdx === idx ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : playingVoiceIdx === idx ? (
+                                        <Square className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Volume2 className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Pré-visualização rápida das imagens recortadas */}
+              {(draft.coverImage || draft.victims.some((v) => v.photoUrl) || draft.evidenceImages.length > 0) && (
+                <div className="rounded-lg border border-stone-800 bg-[#0D0E12] p-4 space-y-2.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
+                    Imagens prontas no rascunho
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    {draft.coverImage && (
+                      <div className="w-20 space-y-1">
+                        <SafeImage
+                          src={draft.coverImage}
+                          alt="Capa"
+                          className="w-20 h-14 object-cover rounded border border-emerald-700"
+                        />
+                        <div className="text-[9px] font-mono text-emerald-400 text-center">Capa</div>
+                      </div>
+                    )}
+                    {draft.victims.map((v, i) =>
+                      v.photoUrl ? (
+                        <div key={v.id || i} className="w-16 space-y-1">
+                          <SafeImage
+                            src={v.photoUrl}
+                            alt={v.name}
+                            className="w-16 h-14 object-cover object-top rounded border border-sky-700"
+                          />
+                          <div className="text-[9px] font-mono text-sky-400 truncate text-center">
+                            {v.name.split(' ')[0] || 'Vítima'}
+                          </div>
+                        </div>
+                      ) : null
+                    )}
+                    {draft.evidenceImages.slice(0, 6).map((ev, i) => (
+                      <div key={ev.id || i} className="w-16 space-y-1">
+                        <SafeImage
+                          src={ev.imageUrl}
+                          alt={ev.title}
+                          className="w-16 h-14 object-cover rounded border border-amber-700"
+                        />
+                        <div className="text-[9px] font-mono text-amber-400 truncate text-center">
+                          Ev. {i + 1}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-lg border border-stone-800 bg-[#0D0E12] p-4 space-y-3 text-xs">
                 <div className="font-mono font-bold uppercase text-stone-300">
                   Resumo antes de gravar no Firestore
                 </div>
                 <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-stone-400">
                   <span>Caso: <strong className="text-[#F2EFE9]">{draft.caseNumber}</strong></span>
-                  <span>Preço: <strong className="text-[#F2EFE9]">{draft.isPromotional || draft.priceKz === 0 ? 'Promocional / Grátis' : `${draft.priceKz} Kz`}</strong></span>
+                  <span>Formato: <strong className={draft.deliveryMode === 'game' ? 'text-amber-400' : 'text-stone-200'}>{draft.deliveryMode === 'game' ? 'Jogo Interativo' : 'Caso Normal (PDF)'}</strong></span>
+                  <span>
+                    Preço:{' '}
+                    <strong className="text-[#F2EFE9]">
+                      {draft.isPromotional || draft.priceKz === 0
+                        ? 'Promocional / Grátis'
+                        : draft.deliveryMode === 'game' && draft.gamePriceKz !== null
+                          ? `PDF ${draft.priceKz} Kz · Jogo ${draft.gamePriceKz} Kz`
+                          : `${draft.priceKz} Kz`}
+                    </strong>
+                  </span>
                   <span>Capa: <strong className={draft.coverImage ? 'text-emerald-400' : 'text-amber-400'}>{draft.coverImage ? 'Pronta' : 'Em falta'}</strong></span>
-                  <span>Foto da vítima: <strong className={draft.victims[0]?.photoUrl ? 'text-emerald-400' : 'text-stone-500'}>{draft.victims[0]?.photoUrl ? 'Pronta' : 'Opcional'}</strong></span>
+                  <span>Foto da vítima: <strong className={draft.victims.some((v) => v.photoUrl) ? 'text-emerald-400' : 'text-stone-500'}>{draft.victims.some((v) => v.photoUrl) ? `${draft.victims.filter((v) => v.photoUrl).length} pronta(s)` : 'Opcional'}</strong></span>
                   <span>Evidências: <strong className="text-[#F2EFE9]">{draft.evidenceImages.length}</strong></span>
                   <span>Cofre: <strong className={draft.vault.culpritName ? 'text-emerald-400' : 'text-stone-500'}>{draft.vault.culpritName ? 'Preenchido' : 'Vazio'}</strong></span>
+                  <span>Perguntas: <strong className="text-[#F2EFE9]">{draft.quizQuestions.length}</strong></span>
                 </div>
 
                 <label className="flex items-center gap-2 pt-2 cursor-pointer text-xs text-stone-300">
@@ -1553,6 +2350,15 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
                 </div>
               )}
 
+              <button
+                type="button"
+                onClick={() => setIsPreviewOpen(true)}
+                className="w-full py-3 px-4 rounded-lg border border-amber-600/80 bg-amber-950/35 hover:bg-amber-900/45 text-xs font-mono font-bold uppercase text-amber-200 cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Eye className="w-4 h-4" />
+                Pré-visualizar Tudo Antes de Publicar
+              </button>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
@@ -1589,6 +2395,19 @@ export const AdminAssistantSection: React.FC<AdminAssistantSectionProps> = ({
           )}
         </div>
       </div>
+
+      {isPreviewOpen && (
+        <AdminCasePreviewModal
+          draft={{
+            ...draft,
+            detectives: draft.detectives.slice(0, draft.detectiveCount)
+          }}
+          isCommitting={isCommitting}
+          commitError={commitError}
+          onClose={() => setIsPreviewOpen(false)}
+          onCommit={(targetStatus) => commitDraftToFirestore(targetStatus)}
+        />
+      )}
     </div>
   );
 };

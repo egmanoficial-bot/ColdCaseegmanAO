@@ -1,19 +1,45 @@
+export type DetectiveGender = 'male' | 'female';
 export type InspectorMaleVoice = 'Charon' | 'Orus' | 'Fenrir';
+export type InspectorFemaleVoice = 'Kore' | 'Aoede' | 'Leda';
+export type InspectorVoiceName = InspectorMaleVoice | InspectorFemaleVoice;
 
-export const INSPECTOR_VOICE_OPTIONS: ReadonlyArray<{
-  id: InspectorMaleVoice;
+export interface VoiceOptionItem {
+  id: InspectorVoiceName;
   label: string;
-}> = [
-  { id: 'Charon', label: 'Grave e Calma' },
-  { id: 'Orus', label: 'Firme e Madura' },
-  { id: 'Fenrir', label: 'Intensa e Direta' }
+  gender: DetectiveGender;
+}
+
+export const INSPECTOR_MALE_VOICE_OPTIONS: ReadonlyArray<VoiceOptionItem> = [
+  { id: 'Charon', label: 'Grave e Calma', gender: 'male' },
+  { id: 'Orus', label: 'Firme e Madura', gender: 'male' },
+  { id: 'Fenrir', label: 'Intensa e Direta', gender: 'male' }
 ];
+
+export const INSPECTOR_FEMALE_VOICE_OPTIONS: ReadonlyArray<VoiceOptionItem> = [
+  { id: 'Kore', label: 'Firme e Clara', gender: 'female' },
+  { id: 'Aoede', label: 'Serena e Expressiva', gender: 'female' },
+  { id: 'Leda', label: 'Jovem e Analítica', gender: 'female' }
+];
+
+export const INSPECTOR_VOICE_OPTIONS: ReadonlyArray<VoiceOptionItem> = [
+  ...INSPECTOR_MALE_VOICE_OPTIONS,
+  ...INSPECTOR_FEMALE_VOICE_OPTIONS
+];
+
+export function getVoiceOptionsForGender(gender: DetectiveGender): ReadonlyArray<VoiceOptionItem> {
+  return gender === 'female' ? INSPECTOR_FEMALE_VOICE_OPTIONS : INSPECTOR_MALE_VOICE_OPTIONS;
+}
+
+export function getDefaultVoiceForGender(gender: DetectiveGender): InspectorVoiceName {
+  return gender === 'female' ? 'Kore' : 'Charon';
+}
 
 export interface InspectorCasePayload {
   caseNumber: string;
   caseTitle: string;
   mascotName: string;
   mascotTitle: string;
+  mascotGender?: DetectiveGender;
   currentStepIndex: number;
   highestUnlockedStepIndex: number;
   totalPlayableSteps: number;
@@ -115,7 +141,7 @@ export class InspectorLiveVoiceClient {
     this.muted = muted;
   }
 
-  public async connect(context: InspectorCasePayload, voice: InspectorMaleVoice): Promise<void> {
+  public async connect(context: InspectorCasePayload, voice: InspectorVoiceName): Promise<void> {
     if (this.destroyed) return;
     this.callbacks.onStatusChange('connecting');
 
@@ -432,7 +458,8 @@ export class InspectorLiveVoiceClient {
 
 export async function requestInspectorTtsAudio(
   text: string,
-  voice: InspectorMaleVoice
+  voice: InspectorVoiceName,
+  gender?: DetectiveGender
 ): Promise<string> {
   const resp = await fetch('/api/game/inspector-tts', {
     method: 'POST',
@@ -440,7 +467,7 @@ export async function requestInspectorTtsAudio(
       'Content-Type': 'application/json',
       'X-Requested-With': 'XMLHttpRequest'
     },
-    body: JSON.stringify({ text, voice })
+    body: JSON.stringify({ text, voice, gender })
   });
   const contentType = (resp.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {

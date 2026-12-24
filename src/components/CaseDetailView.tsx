@@ -23,7 +23,10 @@ import {
   Users,
   Calendar,
   Play,
-  Gamepad2
+  Gamepad2,
+  KeyRound,
+  Unlock,
+  CheckCircle2
 } from 'lucide-react';
 import { RatingBadge, CaseRatingBox } from './StarRating';
 import { CaseCommentsSection } from './CaseCommentsSection';
@@ -34,13 +37,22 @@ import { isCasePubliclyVisible } from '../utils/schedule';
 import { CategoryBadge, DifficultyPlate } from './DossierMetaPlates';
 import { formatCasePlayers, formatVictimAge, getCaseVictims } from '../utils/caseStyles';
 import { useCurrency } from '../context/CurrencyContext';
-import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice, isPromotionalCase } from '../utils/currency';
+import {
+  CURRENCY_MAP,
+  formatPriceParts,
+  getEffectiveGamePriceKz,
+  isFreeCasePrice,
+  isPromotionalCase
+} from '../utils/currency';
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
 import { analyticsService } from '../services/analyticsService';
 import { AnalyticsCaseTabKey } from '../types/analytics';
 import { CaseGameConfig } from '../types/game';
 import { caseGameStorage } from '../services/caseGameStorage';
+import { authService } from '../services/authService';
 import { InteractiveCaseGame } from './game/InteractiveCaseGame';
+import { GameUnlockModal } from './game/GameUnlockModal';
+import { isPaginaViradaCase } from '../data/paginaViradaGame';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -63,13 +75,26 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const [selectedImage, setSelectedImage] = useState<PublicEvidenceImage | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [gameConfig, setGameConfig] = useState<CaseGameConfig | null>(() =>
-    caseGameStorage.getInitialGameForCase(caseItem)
+    isFreeCasePrice(caseItem.priceKz) || isPaginaViradaCase(caseItem)
+      ? caseGameStorage.getInitialGameForCase(caseItem)
+      : null
   );
   const [isGameOpen, setIsGameOpen] = useState(false);
+  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(false);
+  const [hasGameAccess, setHasGameAccess] = useState(false);
+  const [visitorUid, setVisitorUid] = useState<string | null>(
+    () => authService.getVisitorUser()?.uid || null
+  );
+  const [isAdminUser, setIsAdminUser] = useState<boolean>(() =>
+    authService.isAdminAccountActive()
+  );
   const { marks, toggleMark } = useVisitorMarks();
   const { currency } = useCurrency();
   const isFree = isFreeCasePrice(caseItem.priceKz);
+  const effectiveGamePriceKz = getEffectiveGamePriceKz(caseItem);
+  const isPaidGame = !isFree && !isPaginaViradaCase(caseItem) && effectiveGamePriceKz > 0;
   const activePrice = formatPriceParts(caseItem.priceKz, currency);
+  const activeGamePrice = formatPriceParts(effectiveGamePriceKz, currency);
   const activeCurrencyMeta = CURRENCY_MAP[currency];
   const currentMark = marks[caseItem.id] || null;
 
@@ -105,9 +130,14 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const whatsappText = encodeURIComponent(
     isFree
       ? `Olá! Gostaria de receber o Dossiê Criminal gratuito do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Edição Gratuita · 0 Kz).`
-      : `Olá! Gostaria de adquirir o Dossiê Criminal do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor: ${activePrice.fullText}). ${whatsappPaymentHint}`
+      : `Olá! Gostaria de adquirir o Dossiê Criminal em PDF do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor PDF: ${activePrice.fullText}). ${whatsappPaymentHint}`
   );
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${whatsappText}`;
+
+  const whatsappGameText = encodeURIComponent(
+    `Olá! Gostaria de adquirir o JOGO INTERATIVO no site do ${caseItem.caseNumber}: ${caseItem.title} (Dificuldade: ${caseItem.difficulty} · Moeda: ${activeCurrencyMeta.label} · Valor Jogo: ${activeGamePrice.fullText}). Após pagamento, por favor envie o código único para vincular à minha conta Google.`
+  );
+  const whatsappGameUrl = `https://wa.me/${whatsappNumber}?text=${whatsappGameText}`;
 
   const shareText = encodeURIComponent(
     `Investigue o dossiê ${caseItem.caseNumber} — ${caseItem.title} na COLD CASE:`
@@ -118,11 +148,72 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   }, [caseItem]);
 
   useEffect(() => {
-    const unsubscribe = caseGameStorage.subscribeToCaseGame(caseItem, (cfg) => {
-      setGameConfig(cfg);
+    const unsubVisitor = authService.subscribeVisitor((u) => {
+      setVisitorUid(u?.uid || null);
     });
-    return () => unsubscribe();
-  }, [caseItem]);
+    const unsubAdmin = authService.subscribe((admin) => {
+      setIsAdminUser(Boolean(admin) || authService.isAdminAccountActive());
+    });
+    return () => {
+      unsubVisitor();
+      unsubAdmin();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Free games (like A Página Virada) remain publicly open with zero friction
+    if (!isPaidGame) {
+      setHasGameAccess(true);
+      const unsubscribe = caseGameStorage.subscribeToCaseGame(caseItem, (cfg) => {
+        setGameConfig(cfg);
+      });
+      return () => unsubscribe();
+    }
+
+    // Paid games: strictly load full game only if admin or verified owner in /gameAccess/{caseId}__{uid}
+    let cancelled = false;
+    const loadPaidState = async () => {
+      if (isAdminUser) {
+        setHasGameAccess(true);
+        const full =
+          (await caseGameStorage.loadFullGameAfterUnlock(caseItem)) ||
+          caseGameStorage.getInitialGameForCase(caseItem);
+        if (!cancelled) setGameConfig(full);
+        return;
+      }
+
+      if (visitorUid) {
+        const owns = await caseGameStorage.hasUserGameAccess(caseItem.id, visitorUid);
+        if (owns) {
+          const full = await caseGameStorage.loadFullGameAfterUnlock(caseItem);
+          if (!cancelled && full) {
+            setHasGameAccess(true);
+            setGameConfig(full);
+            return;
+          }
+        }
+      }
+
+      if (!cancelled) setHasGameAccess(false);
+      const preview = await caseGameStorage.loadPreviewForCase(caseItem.id);
+      if (!cancelled) setGameConfig(preview);
+    };
+
+    void loadPaidState();
+    return () => {
+      cancelled = true;
+    };
+  }, [caseItem, isPaidGame, isAdminUser, visitorUid]);
+
+  const handleGameUnlocked = async () => {
+    setIsUnlockModalOpen(false);
+    setHasGameAccess(true);
+    const full = await caseGameStorage.loadFullGameAfterUnlock(caseItem);
+    if (full) {
+      setGameConfig(full);
+      setIsGameOpen(true);
+    }
+  };
 
   useEffect(() => {
     if (!selectedImage) return;
@@ -277,14 +368,35 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
 
             {gameConfig?.enabled && (
               <div className="pt-2 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsGameOpen(true)}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>Jogar Agora no Site</span>
-                </button>
+                {isPaidGame && !hasGameAccess && !isAdminUser ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsGameOpen(true)}
+                      className="inline-flex items-center gap-2.5 px-6 py-3 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-white" />
+                      <span>Jogar Prévia Grátis</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsUnlockModalOpen(true)}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-[2px] border border-amber-500/80 bg-amber-950/50 hover:bg-amber-900/60 text-amber-200 font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      <span>Já comprei · Desbloquear Jogo</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsGameOpen(true)}
+                    className="inline-flex items-center gap-2.5 px-6 py-3 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-white" />
+                    <span>{isPaidGame ? 'Continuar Jogo Completo' : 'Jogar Agora no Site'}</span>
+                  </button>
+                )}
                 <a
                   href={whatsappUrl}
                   target="_blank"
@@ -293,11 +405,27 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-[2px] border border-stone-500/80 bg-[#0D0D11]/85 hover:border-[#F2EFE9] text-[#F2EFE9] font-mono text-xs font-bold uppercase tracking-wider transition-colors"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  <span>{isFree ? 'Pedir PDF Grátis' : 'Pedir em PDF'}</span>
+                  <span>{isFree ? 'Pedir PDF Grátis' : `Pedir PDF (${activePrice.fullText})`}</span>
                 </a>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#C4A46B]">
-                  <Gamepad2 className="w-3.5 h-3.5" />
-                  <span>Conduzido pelo Inspetor · {gameConfig.steps.length} etapas</span>
+                  {isPaidGame && (hasGameAccess || isAdminUser) ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-300">
+                        {isAdminUser && !hasGameAccess
+                          ? 'Acesso Admin'
+                          : 'Desbloqueado na sua conta'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Gamepad2 className="w-3.5 h-3.5" />
+                      <span>
+                        Conduzido pelo Inspetor ·{' '}
+                        {gameConfig.totalStepsCount || gameConfig.steps.length} etapas
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
             )}
@@ -947,12 +1075,31 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                   ? `Acesso Gratuito ao Dossiê PDF · ${caseItem.caseNumber}`
                   : `Aquisição do Dossiê PDF · ${caseItem.caseNumber}`}
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <CurrencyPrice
-                  priceKz={caseItem.priceKz}
-                  amountClassName="text-3xl font-mono font-bold text-[#F2EFE9]"
-                  symbolClassName="text-base text-emerald-400"
-                />
+              <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {gameConfig?.enabled && isPaidGame && (
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
+                      PDF:
+                    </span>
+                  )}
+                  <CurrencyPrice
+                    priceKz={caseItem.priceKz}
+                    amountClassName="text-3xl font-mono font-bold text-[#F2EFE9]"
+                    symbolClassName="text-base text-emerald-400"
+                  />
+                </div>
+                {gameConfig?.enabled && isPaidGame && (
+                  <div className="flex flex-wrap items-center gap-2 pl-4 border-l border-stone-700/80">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-bold">
+                      Jogo no Site:
+                    </span>
+                    <CurrencyPrice
+                      priceKz={effectiveGamePriceKz}
+                      amountClassName="text-2xl font-mono font-bold text-amber-200"
+                      symbolClassName="text-sm text-amber-400"
+                    />
+                  </div>
+                )}
                 {isFree ? (
                   <span className="text-xs font-mono text-emerald-300 font-bold">
                     · 0 Kz (Edição Aberta ao Público)
@@ -994,15 +1141,46 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-              {gameConfig?.enabled && (
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0">
+              {gameConfig?.enabled && isPaidGame && !hasGameAccess && !isAdminUser && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsGameOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-4 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+                  >
+                    <Play className="w-4 h-4 fill-white" />
+                    <span>Jogar Prévia Grátis</span>
+                  </button>
+                  <a
+                    href={whatsappGameUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-4 rounded-[2px] bg-amber-600 hover:bg-amber-500 text-black font-mono text-xs font-bold uppercase tracking-wider transition-colors shrink-0"
+                  >
+                    <Gamepad2 className="w-4 h-4" />
+                    <span>Pedir Jogo ({activeGamePrice.fullText})</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setIsUnlockModalOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-4 rounded-[2px] border border-amber-500/80 bg-amber-950/40 hover:bg-amber-900/60 text-amber-200 font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    <span>Desbloquear com Código</span>
+                  </button>
+                </>
+              )}
+
+              {gameConfig?.enabled && (!isPaidGame || hasGameAccess || isAdminUser) && (
                 <button
                   type="button"
                   onClick={() => setIsGameOpen(true)}
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
                 >
                   <Play className="w-4 h-4 fill-white" />
-                  <span>Jogar no Site</span>
+                  <span>{isPaidGame ? 'Jogar Jogo Completo' : 'Jogar no Site'}</span>
                 </button>
               )}
 
@@ -1021,7 +1199,7 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
                 <span>
                   {isFree
                     ? 'Pedir PDF Grátis no WhatsApp'
-                    : `Comprar / Pedir no WhatsApp (${activePrice.fullText})`}
+                    : `Pedir PDF no WhatsApp (${activePrice.fullText})`}
                 </span>
               </a>
             </div>
@@ -1191,11 +1369,31 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
           </div>
         </div>
       )}
-      {/* Jogo Interativo Exclusivo (A Página Virada) */}
+      {/* Jogo Interativo (Prévia Grátis em casos pagos ou Jogo Completo para donos/gratuitos) */}
       {isGameOpen && gameConfig?.enabled && (
         <InteractiveCaseGame
           game={gameConfig}
+          isPreviewLocked={isPaidGame && !hasGameAccess && !isAdminUser}
+          totalStepsCount={gameConfig.totalStepsCount}
+          onRequestUnlock={() => setIsUnlockModalOpen(true)}
           onClose={() => setIsGameOpen(false)}
+        />
+      )}
+
+      {/* Modal de Desbloqueio por Conta Google + Código Único */}
+      {isUnlockModalOpen && (
+        <GameUnlockModal
+          caseId={caseItem.id}
+          caseNumber={caseItem.caseNumber}
+          caseTitle={caseItem.title}
+          gamePriceText={activeGamePrice.fullText}
+          pdfPriceText={activePrice.fullText}
+          whatsappGameUrl={whatsappGameUrl}
+          whatsappPdfUrl={whatsappUrl}
+          onClose={() => setIsUnlockModalOpen(false)}
+          onUnlocked={() => {
+            void handleGameUnlocked();
+          }}
         />
       )}
     </div>

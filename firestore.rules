@@ -91,7 +91,7 @@ service cloud.firestore {
           'scheduledAt', 'publicFrom', 'featured', 'isPromotional',
           'coverImage', 'victim', 'victims', 'countryRegion', 'location', 'crimeDate',
           'shortSummary', 'fullDescription', 'difficulty', 'estimatedDuration',
-          'playerCount', 'minPlayers', 'maxPlayers', 'priceKz', 'evidenceImages',
+          'playerCount', 'minPlayers', 'maxPlayers', 'priceKz', 'gamePriceKz', 'evidenceImages',
           'investigationDocs', 'includedItems', 'pdfSummary', 'createdAt', 'updatedAt'
         ])
         && data.id == caseId
@@ -143,6 +143,7 @@ service cloud.firestore {
         && (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 100))
         && (!('minPlayers' in data) || !('maxPlayers' in data) || data.minPlayers <= data.maxPlayers)
         && data.priceKz is number && data.priceKz >= 0 && data.priceKz <= 10000000
+        && (!('gamePriceKz' in data) || data.gamePriceKz == null || (data.gamePriceKz is number && data.gamePriceKz >= 0 && data.gamePriceKz <= 10000000))
         && data.evidenceImages is list && data.evidenceImages.size() <= 40
         && (data.evidenceImages.size() == 0 || data.evidenceImages[0] is map)
         && data.investigationDocs is list && data.investigationDocs.size() <= 20
@@ -186,19 +187,22 @@ service cloud.firestore {
           'steps', 'suspects', 'questions', 'solution', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'caseId', 'enabled', 'caseNumber', 'caseTitle',
+          'caseId', 'enabled', 'isPaid', 'caseNumber', 'caseTitle',
           'mascotImageUrl', 'mascotObjectPosition', 'mascotName', 'mascotTitle',
+          'detectives',
           'estimatedDurationLabel', 'lineupImageUrl',
           'steps', 'suspects', 'questions', 'solution', 'updatedAt'
         ])
         && data.caseId == caseId
         && data.enabled is bool
+        && (!('isPaid' in data) || data.isPaid is bool)
         && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
         && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
         && data.mascotImageUrl is string && data.mascotImageUrl.size() <= 1000
         && data.mascotObjectPosition is string && data.mascotObjectPosition.size() <= 40
         && data.mascotName is string && data.mascotName.size() <= 80
         && data.mascotTitle is string && data.mascotTitle.size() <= 140
+        && (!('detectives' in data) || (data.detectives is list && data.detectives.size() <= 2 && (data.detectives.size() == 0 || data.detectives[0] is map)))
         && data.estimatedDurationLabel is string && data.estimatedDurationLabel.size() <= 80
         && data.lineupImageUrl is string && data.lineupImageUrl.size() <= 1000
         && data.steps is list && data.steps.size() <= 40
@@ -249,7 +253,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'caseId', 'caseNumber', 'caseTitle', 'customerName',
-          'amountPaidKz', 'codeHash', 'codeUsed',
+          'amountPaidKz', 'accessType', 'codeHash', 'codeUsed',
           'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ])
         && data.id == purchaseId
@@ -258,6 +262,7 @@ service cloud.firestore {
         && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
         && data.customerName is string && data.customerName.size() <= 140
         && data.amountPaidKz is number && data.amountPaidKz >= 0 && data.amountPaidKz <= 10000000
+        && (!('accessType' in data) || data.accessType in ['PDF', 'GAME', 'BOTH'])
         && isValidSha256(data.codeHash)
         && data.codeUsed is bool
         && data.createdByUid is string && data.createdByUid == request.auth.uid
@@ -271,14 +276,63 @@ service cloud.firestore {
           'codeHash', 'purchaseId', 'caseId', 'createdByUid', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'codeHash', 'purchaseId', 'caseId', 'createdByUid', 'createdAt'
+          'codeHash', 'purchaseId', 'caseId', 'accessType',
+          'used', 'usedByUid', 'usedAt', 'createdByUid', 'createdAt'
         ])
         && data.codeHash == codeHashId
         && isValidSha256(data.codeHash)
         && isValidId(data.purchaseId)
         && isValidId(data.caseId)
-        && data.createdByUid is string && data.createdByUid == request.auth.uid
+        && (!('accessType' in data) || data.accessType in ['PDF', 'GAME', 'BOTH'])
+        && (!('used' in data) || data.used is bool)
+        && (!('usedByUid' in data) || (data.usedByUid is string && data.usedByUid.size() <= 128))
+        && (!('usedAt' in data) || data.usedAt is timestamp)
+        && data.createdByUid is string && data.createdByUid.size() <= 128
         && data.createdAt is timestamp;
+    }
+
+    function isValidGameAccess(data, accessId) {
+      return data.keys().hasAll([
+          'id', 'caseId', 'ownerUid', 'codeHash', 'purchaseId', 'unlockedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'caseId', 'ownerUid', 'codeHash', 'purchaseId', 'unlockedAt'
+        ])
+        && data.id == accessId
+        && isValidId(data.caseId)
+        && data.ownerUid is string && data.ownerUid == request.auth.uid
+        && accessId == data.caseId + '__' + request.auth.uid
+        && isValidSha256(data.codeHash)
+        && isValidId(data.purchaseId)
+        && data.unlockedAt is timestamp;
+    }
+
+    function isValidCaseGamePreview(data, caseId) {
+      return data.keys().hasAll([
+          'caseId', 'enabled', 'isPaid', 'caseNumber', 'caseTitle',
+          'mascotImageUrl', 'mascotObjectPosition', 'mascotName', 'mascotTitle',
+          'estimatedDurationLabel', 'totalStepsCount', 'previewSteps', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'enabled', 'isPaid', 'caseNumber', 'caseTitle',
+          'mascotImageUrl', 'mascotObjectPosition', 'mascotName', 'mascotTitle',
+          'detectives', 'estimatedDurationLabel', 'totalStepsCount', 'previewSteps', 'updatedAt'
+        ])
+        && data.caseId == caseId
+        && data.enabled is bool
+        && data.isPaid is bool
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.mascotImageUrl is string && data.mascotImageUrl.size() <= 1000
+        && data.mascotObjectPosition is string && data.mascotObjectPosition.size() <= 40
+        && data.mascotName is string && data.mascotName.size() <= 80
+        && data.mascotTitle is string && data.mascotTitle.size() <= 140
+        && (!('detectives' in data) || (data.detectives is list && data.detectives.size() <= 2 && (data.detectives.size() == 0 || data.detectives[0] is map)))
+        && data.estimatedDurationLabel is string && data.estimatedDurationLabel.size() <= 80
+        && data.totalStepsCount is int && data.totalStepsCount >= 0 && data.totalStepsCount <= 40
+        && data.previewSteps is list && data.previewSteps.size() <= 1
+        && (data.previewSteps.size() == 0 || data.previewSteps[0] is map)
+        && data.updatedAt == request.time;
     }
 
     function isValidRating(data, ratingId) {
@@ -551,20 +605,65 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(purchaseId);
     }
 
-    // Admin-only Purchase Code Index
+    // Purchase Code Index keyed strictly by SHA-256 codeHash (supports atomic one-time game unlock)
     match /purchaseCodes/{codeHash} {
-      allow get: if isAdmin() && isValidSha256(codeHash);
+      allow get: if isValidSha256(codeHash) && (isAdmin() || isVerifiedEmail());
       allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidSha256(codeHash)
         && isValidPurchaseCode(incoming(), codeHash)
+        && incoming().createdByUid == request.auth.uid
+        && (!('used' in incoming()) || incoming().used == false)
         && !exists(/databases/$(database)/documents/purchaseCodes/$(codeHash))
         && existsAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId))
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.caseId == incoming().caseId
         && getAfter(/databases/$(database)/documents/purchases/$(incoming().purchaseId)).data.codeHash == codeHash
         && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isVerifiedEmail()
+        && isValidSha256(codeHash)
+        && (!('used' in existing()) || existing().used == false)
+        && (!('accessType' in existing()) || existing().accessType in ['GAME', 'BOTH'])
+        && incoming().codeHash == existing().codeHash
+        && incoming().purchaseId == existing().purchaseId
+        && incoming().caseId == existing().caseId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (!('accessType' in existing()) || incoming().accessType == existing().accessType)
+        && incoming().used == true
+        && incoming().usedByUid == request.auth.uid
+        && incoming().usedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedAt'])
+        && !exists(/databases/$(database)/documents/gameAccess/$(existing().caseId + '__' + request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/gameAccess/$(existing().caseId + '__' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/gameAccess/$(existing().caseId + '__' + request.auth.uid)).data.codeHash == codeHash
+        && getAfter(/databases/$(database)/documents/gameAccess/$(existing().caseId + '__' + request.auth.uid)).data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/gameAccess/$(existing().caseId + '__' + request.auth.uid)).data.caseId == existing().caseId;
       allow delete: if isAdmin() && isValidSha256(codeHash);
+    }
+
+    // Permanent Per-User Interactive Game Access keyed strictly by <caseId>__<uid>
+    match /gameAccess/{accessId} {
+      allow get: if isValidId(accessId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && accessId.split('__').size() == 2 && accessId.split('__')[1] == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedEmail() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedEmail()
+        && isValidId(accessId)
+        && isValidGameAccess(incoming(), accessId)
+        && !exists(/databases/$(database)/documents/gameAccess/$(accessId))
+        && incoming().unlockedAt == request.time
+        && exists(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash))
+        && get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.caseId == incoming().caseId
+        && get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.purchaseId == incoming().purchaseId
+        && (!('used' in get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data)
+          || get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.used == false)
+        && (!('accessType' in get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data)
+          || get(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.accessType in ['GAME', 'BOTH'])
+        && getAfter(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.used == true
+        && getAfter(/databases/$(database)/documents/purchaseCodes/$(incoming().codeHash)).data.usedByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(accessId);
     }
 
     // Public Aggregated Case Rating Summaries (non-PII totals & averages updated atomically with /ratings/{caseId}__<uid>)
@@ -808,10 +907,26 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(visitId);
     }
 
-    // Interactive Investigation Games (admin-managed scripts & evidence images; publicly playable when enabled)
-    match /caseGames/{caseId} {
+    // Public Step-0 Preview metadata for Interactive Games (no clues from steps 1+, suspects, quiz, or solution)
+    match /caseGamePreviews/{caseId} {
       allow get: if isValidId(caseId) && (isAdmin() || resource == null || resource.data.enabled == true);
       allow list: if isAdmin() || resource.data.enabled == true;
+      allow create, update: if isAdmin() && isValidId(caseId) && isValidCaseGamePreview(incoming(), caseId);
+      allow delete: if isAdmin() && isValidId(caseId);
+    }
+
+    // Interactive Investigation Games (free games public when enabled; paid games strictly require /gameAccess/{caseId}__{uid} or admin)
+    match /caseGames/{caseId} {
+      allow get: if isValidId(caseId) && (
+        isAdmin() ||
+        resource == null ||
+        (resource.data.enabled == true && (!('isPaid' in resource.data) || resource.data.isPaid == false)) ||
+        (resource.data.enabled == true && resource.data.isPaid == true && isVerifiedEmail()
+          && exists(/databases/$(database)/documents/gameAccess/$(caseId + '__' + request.auth.uid)))
+      );
+      allow list: if isAdmin() || (
+        resource.data.enabled == true && (!('isPaid' in resource.data) || resource.data.isPaid == false)
+      );
       allow create, update: if isAdmin() && isValidId(caseId) && isValidCaseGame(incoming(), caseId);
       allow delete: if isAdmin() && isValidId(caseId);
     }

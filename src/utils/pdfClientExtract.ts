@@ -151,3 +151,141 @@ export async function renderPdfPagesAsJpegs(
     });
   }
 }
+
+export async function openPdfDocumentForProcessing(
+  file: File
+): Promise<{ doc: pdfjsLib.PDFDocumentProxy; destroy: () => Promise<void> }> {
+  const buf = await file.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+  const doc = await loadingTask.promise;
+  return {
+    doc,
+    destroy: async () => {
+      await loadingTask.destroy().catch(() => {
+        // Ignore cleanup errors
+      });
+    }
+  };
+}
+
+/**
+ * Renders a small batch of PDF pages as compact JPEG thumbnails (~880px wide)
+ * so Gemini Vision can locate cover, victim face, and evidence boxes safely under HTTP limits.
+ */
+export async function renderPdfThumbnailBatch(
+  doc: pdfjsLib.PDFDocumentProxy,
+  startPage: number,
+  endPage: number
+): Promise<RenderedPdfPageImage[]> {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+
+  const results: RenderedPdfPageImage[] = [];
+  const safeStart = Math.max(1, startPage);
+  const safeEnd = Math.min(doc.numPages, endPage);
+
+  for (let p = safeStart; p <= safeEnd; p++) {
+    const page = await doc.getPage(p);
+    const baseVp = page.getViewport({ scale: 1 });
+    const targetWidth = 880;
+    const scale = Math.min(1.6, Math.max(0.6, targetWidth / baseVp.width));
+    const vp = page.getViewport({ scale });
+
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+    const commaIdx = dataUrl.indexOf(',');
+    const base64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : '';
+    if (!base64) continue;
+    results.push({
+      pageNumber: p,
+      mimeType: 'image/jpeg',
+      base64
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Renders a single PDF page at crisp high resolution and crops a normalized
+ * [ymin, xmin, ymax, xmax] (0..1000) box returned by Gemini Vision into a JPEG File.
+ * Applies smart extra framing padding around victim faces so head/chin are never clipped.
+ */
+export async function cropPdfRegionToJpegFile(
+  doc: pdfjsLib.PDFDocumentProxy,
+  pageNumber: number,
+  box2d: [number, number, number, number],
+  kind: 'cover' | 'victim' | 'evidence',
+  prefix: string
+): Promise<File | null> {
+  const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, pageNumber)));
+  const baseVp = page.getViewport({ scale: 1 });
+  const targetWidth = 1600;
+  const scale = Math.min(2.8, Math.max(1.4, targetWidth / baseVp.width));
+  const vp = page.getViewport({ scale });
+
+  const pageCanvas = document.createElement('canvas');
+  pageCanvas.width = Math.round(vp.width);
+  pageCanvas.height = Math.round(vp.height);
+  const pageCtx = pageCanvas.getContext('2d');
+  if (!pageCtx) return null;
+
+  pageCtx.fillStyle = '#FFFFFF';
+  pageCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+  await page.render({ canvas: pageCanvas, canvasContext: pageCtx, viewport: vp }).promise;
+
+  const [rawYmin, rawXmin, rawYmax, rawXmax] = box2d;
+  const padFrac = kind === 'victim' ? 0.045 : 0.015;
+  const boxH = rawYmax - rawYmin;
+  const boxW = rawXmax - rawXmin;
+
+  const ymin = Math.max(0, rawYmin - boxH * (kind === 'victim' ? 0.08 : padFrac));
+  const ymax = Math.min(1000, rawYmax + boxH * padFrac);
+  const xmin = Math.max(0, rawXmin - boxW * padFrac);
+  const xmax = Math.min(1000, rawXmax + boxW * padFrac);
+
+  const sx = Math.floor((xmin / 1000) * pageCanvas.width);
+  const sy = Math.floor((ymin / 1000) * pageCanvas.height);
+  const sw = Math.max(48, Math.round(((xmax - xmin) / 1000) * pageCanvas.width));
+  const sh = Math.max(48, Math.round(((ymax - ymin) / 1000) * pageCanvas.height));
+
+  const clampedSw = Math.min(sw, pageCanvas.width - sx);
+  const clampedSh = Math.min(sh, pageCanvas.height - sy);
+  if (clampedSw < 40 || clampedSh < 40) return null;
+
+  const cropCanvas = document.createElement('canvas');
+  // Limit final image dimensions to stay crisp yet fast for Cloudinary
+  const maxDim = 1400;
+  const downscale = Math.min(1, maxDim / Math.max(clampedSw, clampedSh));
+  cropCanvas.width = Math.max(1, Math.round(clampedSw * downscale));
+  cropCanvas.height = Math.max(1, Math.round(clampedSh * downscale));
+
+  const cropCtx = cropCanvas.getContext('2d');
+  if (!cropCtx) return null;
+  cropCtx.drawImage(
+    pageCanvas,
+    sx,
+    sy,
+    clampedSw,
+    clampedSh,
+    0,
+    0,
+    cropCanvas.width,
+    cropCanvas.height
+  );
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    cropCanvas.toBlob((b) => resolve(b), 'image/jpeg', 0.88)
+  );
+  if (!blob) return null;
+
+  return new File([blob], `${prefix}_p${pageNumber}_${Date.now()}.jpg`, {
+    type: 'image/jpeg'
+  });
+}

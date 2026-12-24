@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ColdCaseItem, PurchaseRecord } from '../../types/case';
+import { ColdCaseItem, PurchaseAccessType, PurchaseRecord } from '../../types/case';
 import { purchaseStorage } from '../../services/purchaseStorage';
+import { getEffectiveGamePriceKz } from '../../utils/currency';
 import {
   Receipt,
   Check,
@@ -12,7 +13,12 @@ import {
   User,
   Calendar,
   ChevronDown,
-  Trash2
+  Trash2,
+  KeyRound,
+  Copy,
+  MessageCircle,
+  Gamepad2,
+  FileText
 } from 'lucide-react';
 
 interface AdminPurchasesSectionProps {
@@ -43,13 +49,16 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
   }, [cases]);
 
   const [selectedCaseId, setSelectedCaseId] = useState<string>(() => orderedCases[0]?.id || '');
+  const [accessType, setAccessType] = useState<PurchaseAccessType>('GAME');
   const [customerName, setCustomerName] = useState('');
   const [amountPaidKz, setAmountPaidKz] = useState<string>(() =>
-    orderedCases[0] ? String(orderedCases[0].priceKz) : '2500'
+    orderedCases[0] ? String(getEffectiveGamePriceKz(orderedCases[0])) : '2500'
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [latestPurchase, setLatestPurchase] = useState<PurchaseRecord | null>(null);
+  const [latestCode, setLatestCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [caseFilterId, setCaseFilterId] = useState<string>('TODOS');
@@ -57,12 +66,17 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const resolveDefaultAmount = (item: ColdCaseItem, type: PurchaseAccessType): number => {
+    if (type === 'PDF') return Math.max(0, Math.round(item.priceKz));
+    return getEffectiveGamePriceKz(item);
+  };
+
   useEffect(() => {
     if (!selectedCaseId && orderedCases.length > 0) {
       setSelectedCaseId(orderedCases[0].id);
-      setAmountPaidKz(String(orderedCases[0].priceKz));
+      setAmountPaidKz(String(resolveDefaultAmount(orderedCases[0], accessType)));
     }
-  }, [orderedCases, selectedCaseId]);
+  }, [orderedCases, selectedCaseId, accessType]);
 
   const selectedCase = useMemo(
     () => orderedCases.find((c) => c.id === selectedCaseId) || null,
@@ -73,7 +87,14 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
     setSelectedCaseId(newId);
     const found = orderedCases.find((c) => c.id === newId);
     if (found) {
-      setAmountPaidKz(String(found.priceKz));
+      setAmountPaidKz(String(resolveDefaultAmount(found, accessType)));
+    }
+  };
+
+  const handleSelectAccessType = (nextType: PurchaseAccessType) => {
+    setAccessType(nextType);
+    if (selectedCase) {
+      setAmountPaidKz(String(resolveDefaultAmount(selectedCase, nextType)));
     }
   };
 
@@ -99,12 +120,19 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         caseNumber: selectedCase.caseNumber,
         caseTitle: selectedCase.title,
         customerName: customerName.trim(),
-        amountPaidKz: Math.round(parsedAmount)
+        amountPaidKz: Math.round(parsedAmount),
+        accessType
       });
 
       setLatestPurchase(created.purchase);
+      setLatestCode(created.evaluationCode);
+      setCopiedCode(false);
       setCustomerName('');
-      onNotify('Venda registada com sucesso no histórico!');
+      onNotify(
+        accessType === 'PDF'
+          ? 'Venda de PDF registada com sucesso!'
+          : 'Venda registada! Copie e envie o código único ao cliente no WhatsApp.'
+      );
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('permission')) {
@@ -135,6 +163,7 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
       if (res.success) {
         if (latestPurchase?.id === purchase.id) {
           setLatestPurchase(null);
+          setLatestCode(null);
         }
         onNotify(
           `Registo de compra (${purchase.amountPaidKz.toLocaleString('pt-AO')} Kz) eliminado com sucesso.`
@@ -241,11 +270,14 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                 {orderedCases.length === 0 ? (
                   <option value="">Nenhum caso disponível</option>
                 ) : (
-                  orderedCases.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-[#0A0A0C] text-[#F2EFE9]">
-                      {c.caseNumber} — {c.title} ({c.priceKz.toLocaleString('pt-AO')} Kz)
-                    </option>
-                  ))
+                  orderedCases.map((c) => {
+                    const gPrice = getEffectiveGamePriceKz(c);
+                    return (
+                      <option key={c.id} value={c.id} className="bg-[#0A0A0C] text-[#F2EFE9]">
+                        {c.caseNumber} — {c.title} (PDF {c.priceKz.toLocaleString('pt-AO')} / Jogo {gPrice.toLocaleString('pt-AO')} Kz)
+                      </option>
+                    );
+                  })
                 )}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -253,19 +285,29 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
           </div>
 
           <div className="md:col-span-4 space-y-1.5">
-            <label htmlFor="purchase-customer" className="block text-xs font-mono text-stone-300 uppercase tracking-wider">
-              Cliente <span className="text-stone-500">(Opcional)</span>
+            <label htmlFor="purchase-access-type" className="block text-xs font-mono text-stone-300 uppercase tracking-wider">
+              Tipo de Compra *
             </label>
-            <input
-              id="purchase-customer"
-              type="text"
-              maxLength={140}
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              disabled={isSubmitting}
-              placeholder="Nome ou número WhatsApp (opcional)"
-              className="w-full bg-[#0A0A0E] border border-stone-700 rounded-lg px-3.5 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
-            />
+            <div className="relative">
+              <select
+                id="purchase-access-type"
+                value={accessType}
+                onChange={(e) => handleSelectAccessType(e.target.value as PurchaseAccessType)}
+                disabled={isSubmitting}
+                className="appearance-none w-full bg-[#0A0A0E] border border-stone-700 rounded-lg pl-3.5 pr-9 py-2.5 text-xs font-mono text-amber-300 font-bold focus:outline-none focus:border-red-600 transition-colors cursor-pointer"
+              >
+                <option value="GAME" className="bg-[#0A0A0C] text-[#F2EFE9]">
+                  Jogo Interativo (Código Único)
+                </option>
+                <option value="BOTH" className="bg-[#0A0A0C] text-[#F2EFE9]">
+                  Combo Jogo + PDF (Código Único)
+                </option>
+                <option value="PDF" className="bg-[#0A0A0C] text-[#F2EFE9]">
+                  Apenas Dossiê PDF
+                </option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
 
           <div className="md:col-span-3 space-y-1.5">
@@ -286,9 +328,25 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
             />
           </div>
 
+          <div className="md:col-span-12 space-y-1.5">
+            <label htmlFor="purchase-customer" className="block text-xs font-mono text-stone-300 uppercase tracking-wider">
+              Cliente <span className="text-stone-500">(Opcional)</span>
+            </label>
+            <input
+              id="purchase-customer"
+              type="text"
+              maxLength={140}
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              disabled={isSubmitting}
+              placeholder="Nome ou número WhatsApp do comprador (opcional)"
+              className="w-full bg-[#0A0A0E] border border-stone-700 rounded-lg px-3.5 py-2.5 text-xs font-mono text-[#F2EFE9] placeholder-stone-500 focus:outline-none focus:border-red-600 transition-colors"
+            />
+          </div>
+
           <div className="md:col-span-12 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-            <p className="text-[11px] font-mono text-stone-500">
-              As avaliações públicas por estrelas agora funcionam directamente com conta Google verificada — não é necessário gerar nem enviar códigos no WhatsApp.
+            <p className="text-[11px] font-mono text-stone-400">
+              Para <strong className="text-amber-300">Jogo Interativo</strong> ou <strong className="text-amber-300">Combo</strong>, o sistema gera um código único de uso único que vincula o jogo para sempre à conta Google do comprador.
             </p>
 
             <button
@@ -297,7 +355,13 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
               className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-red-700 hover:bg-red-600 disabled:bg-stone-800 disabled:text-stone-500 text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0 shadow-[0_6px_18px_rgba(185,28,28,0.28)]"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>{isSubmitting ? 'A Registar...' : 'Registar Compra'}</span>
+              <span>
+                {isSubmitting
+                  ? 'A Gerar...'
+                  : accessType === 'PDF'
+                    ? 'Registar Compra PDF'
+                    : 'Registar e Gerar Código'}
+              </span>
             </button>
           </div>
         </form>
@@ -310,11 +374,15 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
         )}
 
         {latestPurchase && (
-          <div className="rounded-xl bg-[#0A0A0E] border border-emerald-700/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-xl bg-[#0A0A0E] border border-emerald-700/80 p-5 space-y-4">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-emerald-400 font-bold">
                 <Check className="w-4 h-4" />
-                <span>Compra Registada com Sucesso</span>
+                <span>
+                  {latestPurchase.accessType === 'PDF'
+                    ? 'Compra PDF Registada com Sucesso'
+                    : 'Compra Registada · Código Único Pronto para Envio'}
+                </span>
               </div>
               <div className="text-sm font-cinzel font-bold text-[#F2EFE9]">
                 {latestPurchase.caseNumber} — {latestPurchase.caseTitle}
@@ -328,6 +396,17 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                 </span>
                 <span>·</span>
                 <span>
+                  Tipo:{' '}
+                  <strong className="text-amber-300">
+                    {latestPurchase.accessType === 'BOTH'
+                      ? 'Combo Jogo + PDF'
+                      : latestPurchase.accessType === 'GAME'
+                        ? 'Jogo Interativo'
+                        : 'Apenas PDF'}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
                   Valor:{' '}
                   <strong className="text-emerald-300 tabular-nums">
                     {latestPurchase.amountPaidKz.toLocaleString('pt-AO')} Kz
@@ -335,6 +414,51 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                 </span>
               </div>
             </div>
+
+            {latestCode && (latestPurchase.accessType === 'GAME' || latestPurchase.accessType === 'BOTH') && (
+              <div className="rounded-lg bg-amber-950/25 border border-amber-700/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Código de Desbloqueio Único (Exibido uma única vez)</span>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex-1 rounded-lg bg-[#050507] border border-amber-800/80 px-4 py-3 font-mono text-base sm:text-lg font-bold tracking-widest text-amber-200 select-all">
+                    {latestCode}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(latestCode);
+                        setCopiedCode(true);
+                        onNotify('Código único copiado!');
+                        window.setTimeout(() => setCopiedCode(false), 2500);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-3 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-xs font-mono font-bold text-[#F2EFE9] cursor-pointer"
+                    >
+                      {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedCode ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `Olá${latestPurchase.customerName ? ` ${latestPurchase.customerName}` : ''}! O seu pagamento foi confirmado.\n\nCaso: ${latestPurchase.caseNumber} — ${latestPurchase.caseTitle}\nCódigo único de desbloqueio do Jogo Interativo: ${latestCode}\n\nNo site, abra o caso, clique em "Já comprei · Desbloquear Jogo", entre com a sua conta Google e cole este código. O acesso fica ligado à sua conta para sempre (uso único).`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-mono font-bold text-white cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Enviar no WhatsApp</span>
+                    </a>
+                  </div>
+                </div>
+                <p className="text-[11px] font-mono text-amber-200/80 leading-relaxed">
+                  Por segurança, este código em texto simples não é guardado no servidor nem no Firestore. Copie ou envie agora pelo WhatsApp antes de fechar ou atualizar a página.
+                </p>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -437,6 +561,21 @@ export const AdminPurchasesSection: React.FC<AdminPurchasesSectionProps> = ({
                     <span className="text-[#F2EFE9] font-cinzel font-bold text-sm sm:text-base truncate max-w-md">
                       {purchase.caseTitle}
                     </span>
+                    {purchase.accessType === 'GAME' && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-950/60 border border-amber-700/70 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-300 uppercase">
+                        <Gamepad2 className="w-3 h-3" /> Jogo
+                      </span>
+                    )}
+                    {purchase.accessType === 'BOTH' && (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-950/60 border border-emerald-700/70 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300 uppercase">
+                        <Gamepad2 className="w-3 h-3" /> Combo Jogo+PDF
+                      </span>
+                    )}
+                    {(!purchase.accessType || purchase.accessType === 'PDF') && (
+                      <span className="inline-flex items-center gap-1 rounded bg-stone-900 border border-stone-700 px-2 py-0.5 text-[10px] font-mono font-bold text-stone-300 uppercase">
+                        <FileText className="w-3 h-3" /> PDF
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-stone-400">

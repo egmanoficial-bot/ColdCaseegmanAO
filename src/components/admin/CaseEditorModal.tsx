@@ -228,6 +228,13 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
   const [priceInput, setPriceInput] = useState<string>(
     initialPriceKz === 0 ? '' : String(initialPriceKz)
   );
+  const [gamePriceInput, setGamePriceInput] = useState<string>(
+    typeof caseItemToEdit?.gamePriceKz === 'number' &&
+      Number.isFinite(caseItemToEdit.gamePriceKz) &&
+      caseItemToEdit.gamePriceKz >= 0
+      ? String(Math.round(caseItemToEdit.gamePriceKz))
+      : ''
+  );
 
   const [coverImage, setCoverImage] = useState(
     caseItemToEdit ? caseItemToEdit.coverImage : '/assets/aistudio/file_000000007b54820e8f2992a9f8603cc2_a5ff4707.png'
@@ -745,6 +752,13 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
       minPlayers: safeMinPlayers,
       maxPlayers: safeMaxPlayers,
       priceKz: resolvedPriceKz,
+      gamePriceKz: (() => {
+        if (isFreeCase || isFreeCasePrice(resolvedPriceKz)) return null;
+        const trimmed = gamePriceInput.trim();
+        if (!trimmed) return null;
+        const n = Number(trimmed);
+        return Number.isFinite(n) && n >= 0 ? Math.min(10000000, Math.round(n)) : null;
+      })(),
       evidenceImages,
       includedItems: caseItemToEdit?.includedItems || [
         'Dossiê Policial Completo em PDF Diagramado',
@@ -1243,6 +1257,22 @@ export const CaseEditorModal: React.FC<CaseEditorModalProps> = ({
                             )}
                           </>
                         )}
+                      </div>
+                      <div className="pt-2 border-t border-stone-800/80 space-y-1.5">
+                        <label className="block text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
+                          Preço do Jogo Interativo (Kz, opcional)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={gamePriceInput}
+                          onChange={(e) => setGamePriceInput(e.target.value)}
+                          placeholder={`Se vazio, usa o mesmo valor do PDF (${resolvedPriceKz.toLocaleString('pt-AO')} Kz)`}
+                          className="w-full bg-[#111114] border border-amber-900/70 p-2 text-xs font-mono text-amber-300 font-bold tabular-nums focus:outline-none focus:border-amber-500"
+                        />
+                        <div className="text-[10px] font-mono text-stone-400 leading-relaxed">
+                          Permite cobrar um valor diferente para quem quiser jogar no site com código único em vez de comprar apenas o PDF.
+                        </div>
                       </div>
                     </>
                   )}

@@ -90,7 +90,9 @@ export interface ColdCaseItem {
   playerCount: string; // ex: "2–6 jogadores"
   minPlayers?: number;
   maxPlayers?: number;
-  priceKz: number; // ex: 3500
+  priceKz: number; // Preço do Dossiê em PDF (ex: 3500)
+  /** Preço separado do Jogo Interativo no Site (opcional; se vazio, usa priceKz) */
+  gamePriceKz?: number | null;
 
   // Public teaser evidence & investigation documents
   evidenceImages: PublicEvidenceImage[];
@@ -115,6 +117,8 @@ export interface AdminUser {
   lastLogin: string;
 }
 
+export type PurchaseAccessType = 'PDF' | 'GAME' | 'BOTH';
+
 export interface PurchaseRecord {
   id: string;
   caseId: string;
@@ -122,8 +126,11 @@ export interface PurchaseRecord {
   caseTitle: string;
   customerName: string;
   amountPaidKz: number;
+  accessType?: PurchaseAccessType;
   codeHash: string;
   codeUsed: boolean;
+  usedByUid?: string;
+  usedAt?: string;
   createdByUid: string;
   createdByEmail: string;
   createdAt: string;
@@ -141,6 +148,7 @@ export interface CreatePurchaseInput {
   caseTitle: string;
   customerName?: string;
   amountPaidKz: number;
+  accessType?: PurchaseAccessType;
 }
 
 export interface AdminRatingRecord {

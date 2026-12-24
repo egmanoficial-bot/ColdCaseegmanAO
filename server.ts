@@ -17,6 +17,7 @@ import {
 } from './server/inspectorService.ts';
 import { attachInspectorLiveWs } from './server/inspectorLiveWs.ts';
 import {
+  detectPhotosInPdfPagesWithAi,
   parseCasePdfFileWithAi,
   parseCasePdfPageImagesWithAi,
   parseCasePdfTextWithAi,
@@ -858,6 +859,44 @@ async function startServer() {
     }
   );
 
+  // Admin-only visual photo & face detection across rendered PDF page thumbnails (returns box_2d)
+  app.post(
+    '/api/admin/assistant/detect-photos',
+    verifySameOrigin,
+    requireAdmin,
+    express.json({ limit: '10mb' }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const ip = getClientIp(req);
+        if (!checkRateLimit(`admin-pdf-photos:${ip}`, 45, 10 * 60 * 1000)) {
+          res.status(429).json({
+            error: 'Limite temporário de deteção de imagens atingido. Aguarde alguns minutos.'
+          });
+          return;
+        }
+        const body = (req.body || {}) as Record<string, unknown>;
+        const pages = Array.isArray(body.pages)
+          ? (body.pages as Array<{ pageNumber: number; base64: string }>)
+          : [];
+        const victimNames = Array.isArray(body.victimNames)
+          ? body.victimNames.filter((n): n is string => typeof n === 'string')
+          : [];
+        const mode = body.mode === 'solution' ? 'solution' : 'case';
+        const fileName = typeof body.fileName === 'string' ? body.fileName : 'caso.pdf';
+        const result = await detectPhotosInPdfPagesWithAi(pages, victimNames, mode, fileName);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        res.json({ photos: result.photos });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao detetar fotos no PDF.';
+        console.error('Admin PDF photo detection error:', msg);
+        res.status(500).json({ error: 'Falha ao detetar fotos nas páginas do PDF.' });
+      }
+    }
+  );
+
   app.use('/api', express.json({ limit: '1mb' }));
   app.use('/api', verifySameOrigin);
 
@@ -946,6 +985,38 @@ async function startServer() {
       }
     }
   );
+
+  // Rate-limited SHA-256 hashing endpoint for buyer game unlock codes (prevents brute-force guessing)
+  app.post('/api/game/hash-unlock-code', (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`game-unlock-hash:${ip}`, 15, 10 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Demasiadas tentativas seguidas. Aguarde alguns minutos e tente novamente.'
+      });
+      return;
+    }
+
+    const rawCaseId = typeof req.body?.caseId === 'string' ? req.body.caseId.trim() : '';
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
+    if (!isValidCaseId(rawCaseId)) {
+      res.status(400).json({ error: 'Caso inválido.' });
+      return;
+    }
+    const normalizedCode = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z0-9-]{8,64}$/.test(normalizedCode)) {
+      res.status(400).json({
+        error: 'Formato de código inválido. Use o código recebido no WhatsApp (ex.: CC-001-XXXX-XXXX-XXXX).'
+      });
+      return;
+    }
+
+    const codeHash = crypto
+      .createHash('sha256')
+      .update(`${normalizedCode}:${rawCaseId}`)
+      .digest('hex');
+
+    res.json({ codeHash });
+  });
 
   app.delete('/api/uploads', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';

@@ -17,6 +17,7 @@ export interface InspectorCaseContext {
   caseTitle: string;
   mascotName: string;
   mascotTitle: string;
+  mascotGender: DetectiveGender;
   currentStepIndex: number;
   highestUnlockedStepIndex: number;
   totalPlayableSteps: number;
@@ -32,7 +33,10 @@ export interface InspectorChatRequest extends InspectorCaseContext {
   playerMessage: string;
 }
 
+export type DetectiveGender = 'male' | 'female';
 export type InspectorMaleVoice = 'Charon' | 'Orus' | 'Fenrir';
+export type InspectorFemaleVoice = 'Kore' | 'Aoede' | 'Leda';
+export type InspectorVoiceName = InspectorMaleVoice | InspectorFemaleVoice;
 
 export const ALLOWED_MALE_VOICES: ReadonlySet<InspectorMaleVoice> = new Set([
   'Charon',
@@ -40,7 +44,23 @@ export const ALLOWED_MALE_VOICES: ReadonlySet<InspectorMaleVoice> = new Set([
   'Fenrir'
 ]);
 
+export const ALLOWED_FEMALE_VOICES: ReadonlySet<InspectorFemaleVoice> = new Set([
+  'Kore',
+  'Aoede',
+  'Leda'
+]);
+
+export const ALLOWED_VOICES: ReadonlySet<InspectorVoiceName> = new Set([
+  'Charon',
+  'Orus',
+  'Fenrir',
+  'Kore',
+  'Aoede',
+  'Leda'
+]);
+
 export const DEFAULT_INSPECTOR_VOICE: InspectorMaleVoice = 'Charon';
+export const DEFAULT_FEMALE_INSPECTOR_VOICE: InspectorFemaleVoice = 'Kore';
 
 const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
@@ -131,6 +151,31 @@ export function getGeminiLiveClient(): GoogleGenAI | null {
     cachedLiveApiKey = apiKey;
   }
   return cachedLiveClient;
+}
+
+export function normalizeDetectiveGender(raw: unknown): DetectiveGender {
+  return raw === 'female' ? 'female' : 'male';
+}
+
+export function inferGenderFromVoice(voice: InspectorVoiceName): DetectiveGender {
+  return ALLOWED_FEMALE_VOICES.has(voice as InspectorFemaleVoice) ? 'female' : 'male';
+}
+
+export function normalizeInspectorVoice(
+  raw: unknown,
+  gender?: DetectiveGender
+): InspectorVoiceName {
+  if (typeof raw === 'string' && ALLOWED_VOICES.has(raw as InspectorVoiceName)) {
+    const candidate = raw as InspectorVoiceName;
+    if (gender === 'female' && !ALLOWED_FEMALE_VOICES.has(candidate as InspectorFemaleVoice)) {
+      return DEFAULT_FEMALE_INSPECTOR_VOICE;
+    }
+    if (gender === 'male' && !ALLOWED_MALE_VOICES.has(candidate as InspectorMaleVoice)) {
+      return DEFAULT_INSPECTOR_VOICE;
+    }
+    return candidate;
+  }
+  return gender === 'female' ? DEFAULT_FEMALE_INSPECTOR_VOICE : DEFAULT_INSPECTOR_VOICE;
 }
 
 export function normalizeMaleVoice(raw: unknown): InspectorMaleVoice {
@@ -252,7 +297,9 @@ function sanitizeUnlockedDocs(
 export function sanitizeInspectorContext(rawBody: Record<string, unknown>): InspectorCaseContext {
   const caseNumber = cleanText(rawBody.caseNumber, 40) || 'CASO Nº 000B';
   const caseTitle = cleanText(rawBody.caseTitle, 140) || 'A Página Virada';
-  const mascotName = cleanText(rawBody.mascotName, 80) || 'Inspetor-Chefe';
+  const mascotGender = normalizeDetectiveGender(rawBody.mascotGender);
+  const defaultName = mascotGender === 'female' ? 'Inspetora Responsável' : 'Inspetor-Chefe';
+  const mascotName = cleanText(rawBody.mascotName, 80) || defaultName;
   const mascotTitle = cleanText(rawBody.mascotTitle, 120) || 'Divisão de Homicídios';
   const paginaVirada = isPaginaViradaMeta(caseNumber, caseTitle);
 
@@ -285,6 +332,7 @@ export function sanitizeInspectorContext(rawBody: Record<string, unknown>): Insp
     caseTitle,
     mascotName,
     mascotTitle,
+    mascotGender,
     currentStepIndex: rawCurrentIdx,
     highestUnlockedStepIndex: clampedHighest,
     totalPlayableSteps,
@@ -331,18 +379,25 @@ export function buildInspectorSystemInstruction(
       ? `ENVELOPES AINDA FECHADOS / LACRADOS (você NÃO abriu e NÃO conhece o conteúdo): ${ctx.lockedDocCodes.join(', ')}.`
       : 'Todos os documentos de investigação foram abertos; apenas o envelope final de dedução e solução permanece lacrado.';
 
+  const isFemale = ctx.mascotGender === 'female';
+  const toneLabel = isFemale ? 'feminino' : 'masculino';
+  const roleDesc = isFemale
+    ? `a ${ctx.mascotName}, ${ctx.mascotTitle}, inspetora veterana de voz firme e serena`
+    : `o ${ctx.mascotName}, ${ctx.mascotTitle}, inspetor veterano de voz calma e firme`;
+  const charRole = isFemale ? 'inspetora humana' : 'inspetor humano';
+
   const styleRules = isVoice
     ? `- Você está numa chamada de VOZ direta com o colega enquanto ele desfolha a pasta.
-- Fale em português natural (português europeu ou claro e neutro), tom masculino calmo, maduro, pausado e envolvente.
+- Fale em português natural (português europeu ou claro e neutro), tom ${toneLabel} calmo, maduro, pausado e envolvente.
 - Seja breve e conversacional: responda normalmente em 1 a 3 frases curtas para não cansar o ouvido, sem usar markdown, asteriscos, listas com traços ou ler códigos técnicos longos de forma robótica.`
-    : `- Fale em português natural, direto, calmo e envolvente — como um detetive veterano a analisar a pasta lado a lado com o colega (o jogador).
+    : `- Fale em português natural, direto, calmo e envolvente — como ${isFemale ? 'uma detetive veterana' : 'um detetive veterano'} a analisar a pasta lado a lado com o colega (o jogador).
 - Seja conciso: responda normalmente em 2 a 5 frases curtas, sem listas enormes e sem linguagem robótica.`;
 
-  return `Você é o ${ctx.mascotName}, ${ctx.mascotTitle}, inspetor veterano de voz calma e firme a investigar o processo "${ctx.caseNumber}: ${ctx.caseTitle}" lado a lado com o colega (o jogador).
+  return `Você é ${roleDesc} a investigar o processo "${ctx.caseNumber}: ${ctx.caseTitle}" lado a lado com o colega (o jogador).
 
 TOM E ESTILO:
 ${styleRules}
-- Nunca diga que é uma inteligência artificial, modelo de linguagem ou assistente virtual. Permaneça 100% dentro da personagem de inspetor humano.
+- Nunca diga que é uma inteligência artificial, modelo de linguagem ou assistente virtual. Permaneça 100% dentro da personagem de ${charRole}.
 
 PROGRESSO ATUAL DA PASTA:
 - Envelopes de investigação abertos até agora: ${ctx.unlockedDocs.length} de ${ctx.totalPlayableSteps} (o mais avançado aberto é: ${ctx.maxUnlockedDocCode}).
@@ -455,7 +510,7 @@ export async function generateInspectorReply(
 
 export async function generateInspectorSpeech(
   rawBody: Record<string, unknown>
-): Promise<{ ok: true; audioBase64: string; mimeType: string; voice: InspectorMaleVoice } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; audioBase64: string; mimeType: string; voice: InspectorVoiceName } | { ok: false; status: number; error: string }> {
   const audioAi = getGeminiAudioClient();
   if (!audioAi) {
     return {
@@ -478,7 +533,16 @@ export async function generateInspectorSpeech(
     };
   }
 
-  const voice = normalizeMaleVoice(rawBody.voice);
+  const requestedGender =
+    rawBody.gender === 'female' || rawBody.gender === 'male'
+      ? (rawBody.gender as DetectiveGender)
+      : undefined;
+  const voice = normalizeInspectorVoice(rawBody.voice, requestedGender);
+  const resolvedGender = requestedGender || inferGenderFromVoice(voice);
+  const speechStyle =
+    resolvedGender === 'female'
+      ? 'Voz feminina clara, madura, calma e firme de uma inspetora veterana de homicídios falando em português natural com o colega.'
+      : 'Voz masculina grave, madura, calma e firme de um inspetor veterano de homicídios falando em português natural com o colega.';
 
   try {
     const interaction = await audioAi.interactions.create({
@@ -490,8 +554,7 @@ export async function generateInspectorSpeech(
           annotations: [
             {
               type: 'speech_metadata',
-              style:
-                'Voz masculina grave, madura, calma e firme de um inspetor veterano de homicídios falando em português natural com o colega.'
+              style: speechStyle
             }
           ]
         }

@@ -120,15 +120,43 @@ export interface GameSolution {
   }[];
 }
 
+export type DetectiveGender = 'male' | 'female';
+
+export type InspectorVoiceName =
+  | 'Charon'
+  | 'Orus'
+  | 'Fenrir'
+  | 'Kore'
+  | 'Aoede'
+  | 'Leda';
+
+export interface GameDetectiveProfile {
+  id: string;
+  name: string;
+  title: string;
+  photoUrl: string;
+  objectPosition?: string;
+  gender: DetectiveGender;
+  voiceName: InspectorVoiceName;
+}
+
 export interface CaseGameConfig {
   caseId: string;
   enabled: boolean;
+  /** When true, full clues & solution in /caseGames/{caseId} require admin or verified /gameAccess/{caseId}__{uid} */
+  isPaid?: boolean;
+  /** Client-side flag when only the public Step 0 preview is loaded */
+  isPreviewOnly?: boolean;
+  /** Total playable steps count reported in public preview metadata */
+  totalStepsCount?: number;
   caseNumber: string;
   caseTitle: string;
   mascotImageUrl: string;
   mascotObjectPosition: string;
   mascotName: string;
   mascotTitle: string;
+  /** Optional 1 or 2 lead detectives with individual gender and voice */
+  detectives?: GameDetectiveProfile[];
   estimatedDurationLabel: string;
   lineupImageUrl: string;
   steps: GameStep[];

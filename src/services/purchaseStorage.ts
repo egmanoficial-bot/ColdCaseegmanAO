@@ -14,7 +14,12 @@ import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { authService } from './authService';
 import { caseStorage } from './caseStorage';
 import { ratingStorage } from './ratingStorage';
-import { CreatedPurchaseResult, CreatePurchaseInput, PurchaseRecord } from '../types/case';
+import {
+  CreatedPurchaseResult,
+  CreatePurchaseInput,
+  PurchaseAccessType,
+  PurchaseRecord
+} from '../types/case';
 
 function toIsoString(val: unknown, fallback = new Date().toISOString()): string {
   if (val instanceof Timestamp) {
@@ -59,6 +64,11 @@ class PurchaseStorageService {
   }
 
   private mapDocToPurchase(id: string, data: Record<string, unknown>): PurchaseRecord {
+    const rawAccess = data.accessType;
+    const accessType: PurchaseAccessType =
+      rawAccess === 'GAME' || rawAccess === 'BOTH' || rawAccess === 'PDF'
+        ? rawAccess
+        : 'PDF';
     return {
       id,
       caseId: String(data.caseId || ''),
@@ -66,6 +76,7 @@ class PurchaseStorageService {
       caseTitle: String(data.caseTitle || ''),
       customerName: String(data.customerName || ''),
       amountPaidKz: typeof data.amountPaidKz === 'number' ? data.amountPaidKz : 0,
+      accessType,
       codeHash: String(data.codeHash || ''),
       codeUsed: Boolean(data.codeUsed),
       createdByUid: String(data.createdByUid || ''),
@@ -227,6 +238,9 @@ class PurchaseStorageService {
         continue;
       }
 
+      const accessType: PurchaseAccessType =
+        input.accessType === 'GAME' || input.accessType === 'BOTH' ? input.accessType : 'PDF';
+
       const purchaseRef = doc(db, 'purchases', generated.purchaseId);
       const batch = writeBatch(db);
 
@@ -237,6 +251,7 @@ class PurchaseStorageService {
         caseTitle: generated.caseTitle.slice(0, 180),
         customerName: generated.customerName.slice(0, 140),
         amountPaidKz: generated.amountPaidKz,
+        accessType,
         codeHash: generated.codeHash,
         codeUsed: false,
         createdByUid: adminUid,
@@ -249,6 +264,8 @@ class PurchaseStorageService {
         codeHash: generated.codeHash,
         purchaseId: generated.purchaseId,
         caseId: generated.caseId,
+        accessType,
+        used: false,
         createdByUid: adminUid,
         createdAt: serverTimestamp()
       });
@@ -267,6 +284,7 @@ class PurchaseStorageService {
           caseTitle: generated.caseTitle,
           customerName: generated.customerName,
           amountPaidKz: generated.amountPaidKz,
+          accessType,
           codeHash: generated.codeHash,
           codeUsed: false,
           createdByUid: adminUid,
@@ -306,6 +324,18 @@ class PurchaseStorageService {
       const batch = writeBatch(db);
       batch.delete(doc(db, 'purchases', purchase.id));
       if (purchase.codeHash) {
+        // Also revoke permanent game access if the code had already been redeemed
+        try {
+          const codeSnap = await getDoc(doc(db, 'purchaseCodes', purchase.codeHash));
+          if (codeSnap.exists()) {
+            const usedByUid = codeSnap.data()?.usedByUid;
+            if (typeof usedByUid === 'string' && usedByUid.trim() && purchase.caseId) {
+              batch.delete(doc(db, 'gameAccess', `${purchase.caseId}__${usedByUid.trim()}`));
+            }
+          }
+        } catch {
+          // Non-blocking fallback
+        }
         batch.delete(doc(db, 'purchaseCodes', purchase.codeHash));
       }
 
