@@ -170,6 +170,9 @@ export interface CaseCommentRecord {
   authorName: string;
   authorPhotoUrl: string;
   content: string;
+  parentCommentId?: string;
+  replyToCommentId?: string;
+  replyToAuthorName?: string;
   createdAt: string;
 }
 

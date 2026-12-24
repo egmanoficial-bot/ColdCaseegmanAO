@@ -33,6 +33,7 @@
         "scheduledAt": { "type": "string", "format": "date-time", "description": "Scheduled automatic release timestamp when status is AGENDADO (null otherwise)" },
         "publicFrom": { "type": "string", "format": "date-time", "description": "Mirrors scheduledAt when AGENDADO so Firestore queries/rules automatically release the case at the exact scheduled timestamp (null otherwise)" },
         "featured": { "type": "boolean" },
+        "isPromotional": { "type": "boolean" },
         "coverImage": { "type": "string", "maxLength": 1000 },
         "victim": { "type": "object" },
         "victims": { "type": "array" },
@@ -205,7 +206,7 @@
     },
     "Comment": {
       "title": "Comment",
-      "description": "Public case discussion comment created by an authenticated Google user (zero email/PII stored); deletable by author or admin",
+      "description": "Public case discussion comment or threaded reply created by an authenticated Google user (zero email/PII stored); deletable by author or admin",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -216,6 +217,9 @@
         "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "authorPhotoUrl": { "type": "string", "maxLength": 500 },
         "content": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "parentCommentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replyToCommentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replyToAuthorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -313,6 +317,45 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CaseGame": {
+      "title": "CaseGame",
+      "description": "Interactive step-by-step investigation game configuration managed by verified admins (currently enabled exclusively for A Página Virada — CASO 000B)",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caseTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mascotImageUrl": { "type": "string", "maxLength": 1000 },
+        "mascotObjectPosition": { "type": "string", "maxLength": 40 },
+        "mascotName": { "type": "string", "maxLength": 80 },
+        "mascotTitle": { "type": "string", "maxLength": 140 },
+        "estimatedDurationLabel": { "type": "string", "maxLength": 80 },
+        "lineupImageUrl": { "type": "string", "maxLength": 1000 },
+        "steps": { "type": "array" },
+        "suspects": { "type": "array" },
+        "questions": { "type": "array" },
+        "solution": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "caseId",
+        "enabled",
+        "caseNumber",
+        "caseTitle",
+        "mascotImageUrl",
+        "mascotObjectPosition",
+        "mascotName",
+        "mascotTitle",
+        "estimatedDurationLabel",
+        "lineupImageUrl",
+        "steps",
+        "suspects",
+        "questions",
+        "solution",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -355,6 +398,10 @@
     "/analyticsCaseVisits/{visitId}": {
       "schema": { "$ref": "#/entities/AnalyticsCaseVisit" },
       "description": "Admin-readable per-session per-case engagement telemetry measuring real case views, dwell duration, WhatsApp clicks, and tab clicks (write-only for visitors tied to parent session, read strictly by verified admins)"
+    },
+    "/caseGames/{caseId}": {
+      "schema": { "$ref": "#/entities/CaseGame" },
+      "description": "Admin-managed interactive investigation game scripts, mascot image, step evidence photos, suspects, quiz, and official solution; readable publicly when enabled and editable strictly by verified admins"
     }
   }
 }

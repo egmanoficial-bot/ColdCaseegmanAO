@@ -21,7 +21,9 @@ import {
   Copy,
   Home,
   Users,
-  Calendar
+  Calendar,
+  Play,
+  Gamepad2
 } from 'lucide-react';
 import { RatingBadge, CaseRatingBox } from './StarRating';
 import { CaseCommentsSection } from './CaseCommentsSection';
@@ -36,6 +38,9 @@ import { CURRENCY_MAP, formatPriceParts, isFreeCasePrice, isPromotionalCase } fr
 import { CurrencyPrice, CurrencySelector, FreeCaseBadge } from './CurrencyControls';
 import { analyticsService } from '../services/analyticsService';
 import { AnalyticsCaseTabKey } from '../types/analytics';
+import { CaseGameConfig } from '../types/game';
+import { caseGameStorage } from '../services/caseGameStorage';
+import { InteractiveCaseGame } from './game/InteractiveCaseGame';
 
 interface CaseDetailViewProps {
   caseItem: ColdCaseItem;
@@ -57,6 +62,10 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
   const [activeTab, setActiveTab] = useState<DetailTab>('descricao');
   const [selectedImage, setSelectedImage] = useState<PublicEvidenceImage | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [gameConfig, setGameConfig] = useState<CaseGameConfig | null>(() =>
+    caseGameStorage.getInitialGameForCase(caseItem)
+  );
+  const [isGameOpen, setIsGameOpen] = useState(false);
   const { marks, toggleMark } = useVisitorMarks();
   const { currency } = useCurrency();
   const isFree = isFreeCasePrice(caseItem.priceKz);
@@ -106,6 +115,13 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
 
   useEffect(() => {
     analyticsService.trackCaseOpen(caseItem);
+  }, [caseItem]);
+
+  useEffect(() => {
+    const unsubscribe = caseGameStorage.subscribeToCaseGame(caseItem, (cfg) => {
+      setGameConfig(cfg);
+    });
+    return () => unsubscribe();
   }, [caseItem]);
 
   useEffect(() => {
@@ -258,6 +274,33 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
             <p className="text-xs sm:text-sm font-mono text-stone-300">
               {caseItem.subtitle}
             </p>
+
+            {gameConfig?.enabled && (
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsGameOpen(true)}
+                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>Jogar Agora no Site</span>
+                </button>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-[2px] border border-stone-500/80 bg-[#0D0D11]/85 hover:border-[#F2EFE9] text-[#F2EFE9] font-mono text-xs font-bold uppercase tracking-wider transition-colors"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>{isFree ? 'Pedir PDF Grátis' : 'Pedir em PDF'}</span>
+                </a>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#C4A46B]">
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <span>Conduzido pelo Inspetor · {gameConfig.steps.length} etapas</span>
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -951,24 +994,37 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
               </div>
             </div>
 
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
-              className={`inline-flex items-center justify-center gap-2.5 px-7 py-4 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shrink-0 ${
-                isFree
-                  ? 'bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 shadow-[0_6px_24px_rgba(5,150,105,0.35)]'
-                  : 'bg-red-700 hover:bg-red-600 active:bg-red-800 shadow-[0_6px_24px_rgba(185,28,28,0.35)]'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4 fill-white" />
-              <span>
-                {isFree
-                  ? 'Pedir PDF Grátis no WhatsApp'
-                  : `Comprar / Pedir no WhatsApp (${activePrice.fullText})`}
-              </span>
-            </a>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+              {gameConfig?.enabled && (
+                <button
+                  type="button"
+                  onClick={() => setIsGameOpen(true)}
+                  className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-[2px] bg-[#991B1B] hover:bg-[#B91C1C] text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+                >
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>Jogar no Site</span>
+                </button>
+              )}
+
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => analyticsService.trackCaseWhatsAppClick(caseItem.id)}
+                className={`inline-flex items-center justify-center gap-2.5 px-7 py-4 text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors shrink-0 ${
+                  isFree
+                    ? 'bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 shadow-[0_6px_24px_rgba(5,150,105,0.35)]'
+                    : 'bg-red-700 hover:bg-red-600 active:bg-red-800 shadow-[0_6px_24px_rgba(185,28,28,0.35)]'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4 fill-white" />
+                <span>
+                  {isFree
+                    ? 'Pedir PDF Grátis no WhatsApp'
+                    : `Comprar / Pedir no WhatsApp (${activePrice.fullText})`}
+                </span>
+              </a>
+            </div>
           </div>
 
           <div className="pt-4 border-t border-stone-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1134,6 +1190,13 @@ export const CaseDetailView: React.FC<CaseDetailViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {/* Jogo Interativo Exclusivo (A Página Virada) */}
+      {isGameOpen && gameConfig?.enabled && (
+        <InteractiveCaseGame
+          game={gameConfig}
+          onClose={() => setIsGameOpen(false)}
+        />
       )}
     </div>
   );

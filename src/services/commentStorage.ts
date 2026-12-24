@@ -52,6 +52,13 @@ function generateCommentId(): string {
   return `cmt_${Date.now()}_${hex}`;
 }
 
+function validatedReplyError(isReply: boolean): string {
+  if (isReply) {
+    return 'Permissão recusada no Firestore ao enviar resposta: verifique se as regras actualizadas (/comments com suporte a respostas) já foram publicadas na Consola do Firebase.';
+  }
+  return 'Permissão recusada no Firestore: verifique se iniciou sessão com Google e se as regras actualizadas (/comments) já foram publicadas.';
+}
+
 class CommentStorageService {
   private adminComments: CaseCommentRecord[] = [];
   private adminSubscribers: (() => void)[] = [];
@@ -72,6 +79,19 @@ class CommentStorageService {
   private mapDocToComment(id: string, data: Record<string, unknown>): CaseCommentRecord {
     const rawPhoto = typeof data.authorPhotoUrl === 'string' ? data.authorPhotoUrl.trim() : '';
     const safePhoto = rawPhoto.startsWith('https://') ? rawPhoto.slice(0, 500) : '';
+    const parentCommentId =
+      typeof data.parentCommentId === 'string' && data.parentCommentId.trim()
+        ? data.parentCommentId.trim().slice(0, 128)
+        : undefined;
+    const replyToCommentId =
+      typeof data.replyToCommentId === 'string' && data.replyToCommentId.trim()
+        ? data.replyToCommentId.trim().slice(0, 128)
+        : undefined;
+    const replyToAuthorName =
+      typeof data.replyToAuthorName === 'string' && data.replyToAuthorName.trim()
+        ? data.replyToAuthorName.trim().slice(0, 80)
+        : undefined;
+
     return {
       id,
       caseId: String(data.caseId || ''),
@@ -81,6 +101,9 @@ class CommentStorageService {
       authorName: String(data.authorName || 'Investigador').slice(0, 80),
       authorPhotoUrl: safePhoto,
       content: String(data.content || '').slice(0, 1000),
+      ...(parentCommentId && replyToCommentId && replyToAuthorName
+        ? { parentCommentId, replyToCommentId, replyToAuthorName }
+        : {}),
       createdAt: toIsoString(data.createdAt)
     };
   }
@@ -90,7 +113,7 @@ class CommentStorageService {
     onData: (comments: CaseCommentRecord[]) => void,
     onPermissionError?: (message: string | null) => void
   ): () => void {
-    const q = query(collection(db, 'comments'), where('caseId', '==', caseId), limit(100));
+    const q = query(collection(db, 'comments'), where('caseId', '==', caseId), limit(150));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -126,6 +149,9 @@ class CommentStorageService {
   public async addComment(params: {
     caseId: string;
     content: string;
+    parentCommentId?: string;
+    replyToCommentId?: string;
+    replyToAuthorName?: string;
   }): Promise<{ success: boolean; error?: string }> {
     const fbUser = auth.currentUser;
     if (!fbUser || !fbUser.emailVerified) {
@@ -139,7 +165,7 @@ class CommentStorageService {
     if (now - this.lastSubmittedAt < 4000) {
       return {
         success: false,
-        error: 'Aguarde alguns segundos antes de publicar outro comentário.'
+        error: 'Aguarde alguns segundos antes de publicar outro comentário ou resposta.'
       };
     }
 
@@ -147,7 +173,26 @@ class CommentStorageService {
     if (cleanContent.length < 2) {
       return {
         success: false,
-        error: 'Escreva pelo menos 2 caracteres para publicar o seu comentário.'
+        error: 'Escreva pelo menos 2 caracteres para publicar.'
+      };
+    }
+
+    const hasAnyReplyField = Boolean(
+      params.parentCommentId || params.replyToCommentId || params.replyToAuthorName
+    );
+    const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
+
+    if (
+      hasAnyReplyField &&
+      (!params.parentCommentId ||
+        !params.replyToCommentId ||
+        !params.replyToAuthorName ||
+        !idRegex.test(params.parentCommentId) ||
+        !idRegex.test(params.replyToCommentId))
+    ) {
+      return {
+        success: false,
+        error: 'Referência de resposta inválida. Atualize a página e tente novamente.'
       };
     }
 
@@ -170,13 +215,70 @@ class CommentStorageService {
       const caseNumber = String(caseData.caseNumber || '').slice(0, 40);
       const caseTitle = String(caseData.title || '').slice(0, 180);
 
+      let validatedReplyFields: {
+        parentCommentId: string;
+        replyToCommentId: string;
+        replyToAuthorName: string;
+      } | null = null;
+
+      if (hasAnyReplyField && params.parentCommentId && params.replyToCommentId) {
+        const parentSnap = await getDoc(doc(db, 'comments', params.parentCommentId));
+        if (!parentSnap.exists()) {
+          return {
+            success: false,
+            error: 'O comentário original já não existe ou foi removido.'
+          };
+        }
+        const parentData = parentSnap.data() as Record<string, unknown>;
+        if (String(parentData.caseId || '') !== params.caseId) {
+          return {
+            success: false,
+            error: 'Não é possível responder a um comentário de outro processo.'
+          };
+        }
+
+        // Normalize root thread ID defensively in case a reply was passed as parent
+        const rootId =
+          typeof parentData.parentCommentId === 'string' && parentData.parentCommentId.trim()
+            ? parentData.parentCommentId.trim()
+            : params.parentCommentId;
+
+        const targetSnap =
+          params.replyToCommentId === params.parentCommentId
+            ? parentSnap
+            : await getDoc(doc(db, 'comments', params.replyToCommentId));
+
+        if (!targetSnap.exists()) {
+          return {
+            success: false,
+            error: 'A mensagem à qual está a responder já não existe ou foi removida.'
+          };
+        }
+        const targetData = targetSnap.data() as Record<string, unknown>;
+        if (String(targetData.caseId || '') !== params.caseId) {
+          return {
+            success: false,
+            error: 'Referência de resposta incompatível com este processo.'
+          };
+        }
+        const targetAuthorName = String(targetData.authorName || 'Investigador')
+          .trim()
+          .slice(0, 80);
+
+        validatedReplyFields = {
+          parentCommentId: rootId,
+          replyToCommentId: params.replyToCommentId,
+          replyToAuthorName: targetAuthorName || 'Investigador'
+        };
+      }
+
       const commentId = generateCommentId();
       const rawName = (fbUser.displayName || 'Investigador').trim().slice(0, 80);
       const authorName = rawName || 'Investigador';
       const rawPhoto = (fbUser.photoURL || '').trim();
       const authorPhotoUrl = rawPhoto.startsWith('https://') ? rawPhoto.slice(0, 500) : '';
 
-      await setDoc(doc(db, 'comments', commentId), {
+      const payload: Record<string, unknown> = {
         id: commentId,
         caseId: params.caseId,
         caseNumber,
@@ -186,7 +288,15 @@ class CommentStorageService {
         authorPhotoUrl,
         content: cleanContent,
         createdAt: serverTimestamp()
-      });
+      };
+
+      if (validatedReplyFields) {
+        payload.parentCommentId = validatedReplyFields.parentCommentId;
+        payload.replyToCommentId = validatedReplyFields.replyToCommentId;
+        payload.replyToAuthorName = validatedReplyFields.replyToAuthorName;
+      }
+
+      await setDoc(doc(db, 'comments', commentId), payload);
 
       this.lastSubmittedAt = Date.now();
       return { success: true };
@@ -195,8 +305,7 @@ class CommentStorageService {
       if (msg.toLowerCase().includes('permission')) {
         return {
           success: false,
-          error:
-            'Permissão recusada no Firestore: verifique se iniciou sessão com Google e se as regras actualizadas (/comments) já foram publicadas.'
+          error: validatedReplyError(hasAnyReplyField)
         };
       }
       console.error('Erro ao publicar comentário:', error);
@@ -243,7 +352,7 @@ class CommentStorageService {
       this.unsubAdminSnapshot();
     }
 
-    const q = query(collection(db, 'comments'), orderBy('createdAt', 'desc'), limit(200));
+    const q = query(collection(db, 'comments'), orderBy('createdAt', 'desc'), limit(300));
     this.unsubAdminSnapshot = onSnapshot(
       q,
       (snapshot) => {
@@ -308,7 +417,7 @@ class CommentStorageService {
   public async refreshAdminComments(): Promise<void> {
     if (!authService.isAuthenticated()) return;
     try {
-      const q = query(collection(db, 'comments'), orderBy('createdAt', 'desc'), limit(200));
+      const q = query(collection(db, 'comments'), orderBy('createdAt', 'desc'), limit(300));
       const snap = await getDocs(q);
       this.adminPermissionError = null;
       this.adminComments = snap.docs.map((d) =>

@@ -178,6 +178,55 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidCaseGame(data, caseId) {
+      return data.keys().hasAll([
+          'caseId', 'enabled', 'caseNumber', 'caseTitle',
+          'mascotImageUrl', 'mascotObjectPosition', 'mascotName', 'mascotTitle',
+          'estimatedDurationLabel', 'lineupImageUrl',
+          'steps', 'suspects', 'questions', 'solution', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'enabled', 'caseNumber', 'caseTitle',
+          'mascotImageUrl', 'mascotObjectPosition', 'mascotName', 'mascotTitle',
+          'estimatedDurationLabel', 'lineupImageUrl',
+          'steps', 'suspects', 'questions', 'solution', 'updatedAt'
+        ])
+        && data.caseId == caseId
+        && data.enabled is bool
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 40
+        && data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 180
+        && data.mascotImageUrl is string && data.mascotImageUrl.size() <= 1000
+        && data.mascotObjectPosition is string && data.mascotObjectPosition.size() <= 40
+        && data.mascotName is string && data.mascotName.size() <= 80
+        && data.mascotTitle is string && data.mascotTitle.size() <= 140
+        && data.estimatedDurationLabel is string && data.estimatedDurationLabel.size() <= 80
+        && data.lineupImageUrl is string && data.lineupImageUrl.size() <= 1000
+        && data.steps is list && data.steps.size() <= 40
+        && (data.steps.size() == 0 || data.steps[0] is map)
+        && data.suspects is list && data.suspects.size() <= 20
+        && (data.suspects.size() == 0 || data.suspects[0] is map)
+        && data.questions is list && data.questions.size() <= 25
+        && (data.questions.size() == 0 || data.questions[0] is map)
+        && data.solution is map
+        && data.solution.keys().hasAll([
+          'culpritName', 'culpritRole', 'summary', 'howItHappened',
+          'motive', 'nonCulpritLies', 'closingMessage', 'scoreBands'
+        ])
+        && data.solution.keys().hasOnly([
+          'culpritName', 'culpritRole', 'summary', 'howItHappened',
+          'motive', 'nonCulpritLies', 'closingMessage', 'scoreBands'
+        ])
+        && data.solution.culpritName is string && data.solution.culpritName.size() <= 180
+        && data.solution.culpritRole is string && data.solution.culpritRole.size() <= 180
+        && data.solution.summary is string && data.solution.summary.size() <= 2000
+        && data.solution.howItHappened is string && data.solution.howItHappened.size() <= 3000
+        && data.solution.motive is string && data.solution.motive.size() <= 1500
+        && data.solution.nonCulpritLies is string && data.solution.nonCulpritLies.size() <= 1500
+        && data.solution.closingMessage is string && data.solution.closingMessage.size() <= 1000
+        && data.solution.scoreBands is list && data.solution.scoreBands.size() <= 6
+        && data.updatedAt == request.time;
+    }
+
     function isValidAdmin(data, adminUid) {
       return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt'])
         && data.keys().hasOnly(['uid', 'email', 'name', 'role', 'createdAt'])
@@ -281,7 +330,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'caseId', 'caseNumber', 'caseTitle',
           'authorUid', 'authorName', 'authorPhotoUrl',
-          'content', 'createdAt'
+          'content', 'createdAt',
+          'parentCommentId', 'replyToCommentId', 'replyToAuthorName'
         ])
         && data.id == commentId
         && isValidId(data.id)
@@ -294,6 +344,18 @@ service cloud.firestore {
         && (data.authorPhotoUrl == '' || data.authorPhotoUrl.matches('^https://.*'))
         && data.content is string && data.content.size() >= 2 && data.content.size() <= 1000
         && !data.content.matches('^\\s*$')
+        && (
+          (
+            !('parentCommentId' in data)
+            && !('replyToCommentId' in data)
+            && !('replyToAuthorName' in data)
+          ) || (
+            ('parentCommentId' in data) && isValidId(data.parentCommentId)
+            && ('replyToCommentId' in data) && isValidId(data.replyToCommentId)
+            && ('replyToAuthorName' in data) && data.replyToAuthorName is string
+            && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 80
+          )
+        )
         && data.createdAt is timestamp;
     }
 
@@ -425,7 +487,7 @@ service cloud.firestore {
 
     // Catalog Cases: Public visitors can read PUBLICADO cases and AGENDADO cases past scheduledAt; verified admins manage all states
     match /cases/{caseId} {
-      allow get: if isValidId(caseId) && (isAdmin() || isCaseLiveData(resource.data));
+      allow get: if isValidId(caseId) && (isAdmin() || (resource != null && isCaseLiveData(resource.data)));
       allow list: if isAdmin()
         || resource.data.status == 'PUBLICADO'
         || ('publicFrom' in resource.data && resource.data.publicFrom is timestamp && resource.data.publicFrom <= request.time);
@@ -531,8 +593,8 @@ service cloud.firestore {
             && incoming().ratingCount >= 1
             && incoming().ratingSum >= incoming().ratingCount
             && incoming().ratingSum <= incoming().ratingCount * 5
-            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
-            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.06)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.06)
           )
         );
       allow update: if isValidId(caseId)
@@ -551,8 +613,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.authorUid == request.auth.uid
             && incoming().ratingCount == existing().ratingCount + 1
             && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
-            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
-            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.06)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.06)
           ) || (
             isVerifiedEmail()
             && incoming().lastRatingId == caseId + '__' + request.auth.uid
@@ -565,8 +627,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.updatedAt == request.time
             && incoming().ratingCount == existing().ratingCount
             && incoming().ratingSum == existing().ratingSum - get(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating + getAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId)).data.rating
-            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
-            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.06)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.06)
           ) || (
             isAdmin()
             && existsAfter(/databases/$(database)/documents/ratings/$(incoming().lastRatingId))
@@ -574,8 +636,8 @@ service cloud.firestore {
             && incoming().ratingCount >= 1
             && incoming().ratingSum >= incoming().ratingCount
             && incoming().ratingSum <= incoming().ratingCount * 5
-            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.1)
-            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.1)
+            && (incoming().ratingAverage * incoming().ratingCount) >= (incoming().ratingSum - incoming().ratingCount * 0.06)
+            && (incoming().ratingAverage * incoming().ratingCount) <= (incoming().ratingSum + incoming().ratingCount * 0.06)
           )
         );
       allow delete: if isAdmin() && isValidId(caseId);
@@ -623,9 +685,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(ratingId);
     }
 
-    // Public Case Comments (created by verified Google users; deletable by author or admin; zero email/PII stored)
+    // Public Case Comments & Threaded Replies (created by verified Google users; deletable by author or admin; zero email/PII stored)
     match /comments/{commentId} {
-      allow get: if isValidId(commentId) && resource.data.caseId is string;
+      allow get: if isValidId(commentId) && (resource == null || resource.data.caseId is string);
       allow list: if isAdmin() || resource.data.caseId is string;
       allow create: if isVerifiedEmail()
         && isValidId(commentId)
@@ -635,7 +697,28 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
         && isCaseLiveData(get(/databases/$(database)/documents/cases/$(incoming().caseId)).data)
         && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.caseNumber == incoming().caseNumber
-        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle;
+        && get(/databases/$(database)/documents/cases/$(incoming().caseId)).data.title == incoming().caseTitle
+        && (
+          !('parentCommentId' in incoming())
+          || (
+            exists(/databases/$(database)/documents/comments/$(incoming().parentCommentId))
+            && get(/databases/$(database)/documents/comments/$(incoming().parentCommentId)).data.caseId == incoming().caseId
+            && !('parentCommentId' in get(/databases/$(database)/documents/comments/$(incoming().parentCommentId)).data)
+            && (
+              (
+                incoming().replyToCommentId == incoming().parentCommentId
+                && get(/databases/$(database)/documents/comments/$(incoming().parentCommentId)).data.authorName == incoming().replyToAuthorName
+              ) || (
+                incoming().replyToCommentId != incoming().parentCommentId
+                && exists(/databases/$(database)/documents/comments/$(incoming().replyToCommentId))
+                && get(/databases/$(database)/documents/comments/$(incoming().replyToCommentId)).data.caseId == incoming().caseId
+                && ('parentCommentId' in get(/databases/$(database)/documents/comments/$(incoming().replyToCommentId)).data)
+                && get(/databases/$(database)/documents/comments/$(incoming().replyToCommentId)).data.parentCommentId == incoming().parentCommentId
+                && get(/databases/$(database)/documents/comments/$(incoming().replyToCommentId)).data.authorName == incoming().replyToAuthorName
+              )
+            )
+          )
+        );
       allow update: if false;
       allow delete: if isValidId(commentId) && (
         isAdmin() ||
@@ -643,11 +726,12 @@ service cloud.firestore {
       );
     }
 
-    // Anonymous Site Session Telemetry (write-only for visitors, strictly readable/deletable by verified admins; zero PII)
+    // Anonymous Site Session Telemetry (write-only for non-admin visitors, strictly readable/deletable by verified admins; zero PII)
     match /analyticsSessions/{sessionId} {
       allow get: if isAdmin() && isValidId(sessionId);
       allow list: if isAdmin();
-      allow create: if isValidId(sessionId)
+      allow create: if !isAdmin()
+        && isValidId(sessionId)
         && sessionId.size() >= 12 && sessionId.size() <= 80
         && isValidAnalyticsSession(incoming(), sessionId)
         && !exists(/databases/$(database)/documents/analyticsSessions/$(sessionId))
@@ -655,7 +739,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().pageViews <= 10
         && incoming().durationSec <= 600;
-      allow update: if isValidId(sessionId)
+      allow update: if !isAdmin()
+        && isValidId(sessionId)
         && sessionId.size() >= 12 && sessionId.size() <= 80
         && isValidAnalyticsSession(incoming(), sessionId)
         && incoming().id == existing().id
@@ -682,7 +767,8 @@ service cloud.firestore {
     match /analyticsCaseVisits/{visitId} {
       allow get: if isAdmin() && isValidId(visitId);
       allow list: if isAdmin();
-      allow create: if isValidId(visitId)
+      allow create: if !isAdmin()
+        && isValidId(visitId)
         && visitId.size() >= 14 && visitId.size() <= 128
         && isValidAnalyticsCaseVisit(incoming(), visitId)
         && !exists(/databases/$(database)/documents/analyticsCaseVisits/$(visitId))
@@ -692,9 +778,13 @@ service cloud.firestore {
         && incoming().durationSec <= 600
         && exists(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId))
         && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.visitorId == incoming().visitorId
+        && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.dateKey == incoming().dateKey
+        && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.monthKey == incoming().monthKey
+        && get(/databases/$(database)/documents/analyticsSessions/$(incoming().sessionId)).data.yearKey == incoming().yearKey
         && exists(/databases/$(database)/documents/cases/$(incoming().caseId))
         && isCaseLiveData(get(/databases/$(database)/documents/cases/$(incoming().caseId)).data);
-      allow update: if isValidId(visitId)
+      allow update: if !isAdmin()
+        && isValidId(visitId)
         && visitId.size() >= 14 && visitId.size() <= 128
         && isValidAnalyticsCaseVisit(incoming(), visitId)
         && incoming().id == existing().id
@@ -716,6 +806,14 @@ service cloud.firestore {
           'views', 'durationSec', 'whatsappClicks', 'shareClicks', 'tabClicks', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(visitId);
+    }
+
+    // Interactive Investigation Games (admin-managed scripts & evidence images; publicly playable when enabled)
+    match /caseGames/{caseId} {
+      allow get: if isValidId(caseId) && (isAdmin() || resource == null || resource.data.enabled == true);
+      allow list: if isAdmin() || resource.data.enabled == true;
+      allow create, update: if isAdmin() && isValidId(caseId) && isValidCaseGame(incoming(), caseId);
+      allow delete: if isAdmin() && isValidId(caseId);
     }
   }
 }

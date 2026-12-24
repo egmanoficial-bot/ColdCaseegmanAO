@@ -15,11 +15,13 @@ import { AdminPurchasesSection } from './AdminPurchasesSection';
 import { AdminRatingsSection } from './AdminRatingsSection';
 import { AdminCommentsSection } from './AdminCommentsSection';
 import { AdminAnalyticsSection } from './AdminAnalyticsSection';
+import { AdminGameEditor } from './AdminGameEditor';
 import { RatingBadge } from '../StarRating';
 import { SafeImage } from '../SafeImage';
 import { CategoryBadge, DifficultyPlate } from '../DossierMetaPlates';
 import { formatCasePlayers, getCaseVictims } from '../../utils/caseStyles';
 import { isFreeCasePrice, isPromotionalCase } from '../../utils/currency';
+import { isPaginaViradaCase } from '../../data/paginaViradaGame';
 import {
   combineLocalDateAndTimeToIso,
   formatScheduledCountdownPt,
@@ -47,6 +49,7 @@ import {
   BarChart3,
   CalendarClock,
   Clock,
+  Gamepad2,
   X
 } from 'lucide-react';
 
@@ -75,7 +78,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onCasesUpdated,
   onNotify
 }) => {
-  const [activeTab, setActiveTab] = useState<'cases' | 'analytics' | 'purchases' | 'ratings' | 'comments'>('cases');
+  const [activeTab, setActiveTab] = useState<'cases' | 'game' | 'analytics' | 'purchases' | 'ratings' | 'comments'>('cases');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('TODOS');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -479,6 +482,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <MessageSquareText className={`w-4 h-4 ${activeTab === 'comments' ? 'text-white' : 'text-red-500'}`} />
             <span>Comentários ({comments.length})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('game')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+              activeTab === 'game'
+                ? 'bg-red-700 text-white font-bold shadow-[0_4px_14px_rgba(185,28,28,0.28)]'
+                : 'text-stone-400 hover:text-[#F2EFE9] hover:bg-[#17181E]'
+            }`}
+          >
+            <Gamepad2 className={`w-4 h-4 ${activeTab === 'game' ? 'text-white' : 'text-amber-400'}`} />
+            <span>Jogo Interativo</span>
+          </button>
         </div>
 
         {activeTab === 'analytics' ? (
@@ -507,6 +523,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             cases={cases}
             comments={comments}
             permissionError={commentPermissionError}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
+        ) : activeTab === 'game' ? (
+          <AdminGameEditor
+            cases={cases}
             onNotify={(msg) => onNotify?.(msg)}
           />
         ) : (
@@ -862,6 +883,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </span>
                               )}
                             </button>
+
+                            {isPaginaViradaCase(c) && (
+                              <button
+                                onClick={() => setActiveTab('game')}
+                                type="button"
+                                title="Gerir Jogo Interativo de A Página Virada"
+                                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-700/80 text-xs font-mono font-bold transition-colors cursor-pointer"
+                              >
+                                <Gamepad2 className="w-3.5 h-3.5 text-amber-400" />
+                                <span>Gerir Jogo</span>
+                              </button>
+                            )}
 
                             <button
                               onClick={() => onPreviewCase(c)}
